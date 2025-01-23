@@ -610,6 +610,29 @@ impl Thread {
         }
     }
 
+    /// Closes a thread and marks it as finished.
+    ///
+    /// In [Lua 5.4]: cleans its call stack and closes all pending to-be-closed variables.
+    /// Returns an error in case of either the original error that stopped the thread or errors
+    /// in closing methods.
+    ///
+    /// In Luau: drops its call stack. Threads in arbitrary states (like yielded or errored) can
+    /// be closed. What they still held is free for the garbage collector afterwards.
+    ///
+    /// A closed thread has the status [`ThreadStatus::Finished`] and cannot be resumed, unless
+    /// [`Thread::reset`] gives it a function again. A running thread, or one that has resumed
+    /// another, cannot be closed.
+    ///
+    /// [Lua 5.4]: https://www.lua.org/manual/5.4/manual.html#lua_closethread
+    #[cfg(any(feature = "lua55", feature = "lua54", feature = "luau"))]
+    #[cfg_attr(docsrs, doc(cfg(any(feature = "lua55", feature = "lua54", feature = "luau"))))]
+    pub fn close(&self) -> Result<()> {
+        let lua = self.0.lua.lock();
+        check_thread_reentrancy(self.state(), &lua)?;
+        let status = self.status_inner(&lua);
+        unsafe { self.reset_inner(status) }
+    }
+
     unsafe fn reset_inner(&self, status: ThreadStatusInner) -> Result<()> {
         match status {
             ThreadStatusInner::New(_) | ThreadStatusInner::Finished => {
