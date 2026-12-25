@@ -7,8 +7,6 @@
 
 #include <optional>
 
-LUAU_FASTFLAG(LuauCodegenCmpAnySideEffecting)
-
 namespace Luau
 {
 namespace CodeGen
@@ -74,6 +72,7 @@ inline bool isNonTerminatingJump(IrCmd cmd)
     case IrCmd::CHECK_BUFFER_LEN:
     case IrCmd::CHECK_USERDATA_TAG:
     case IrCmd::CHECK_CMP_NUM:
+    case IrCmd::CHECK_CMP_FLOAT:
     case IrCmd::CHECK_CMP_INT:
     case IrCmd::CHECK_CMP_INT64:
     case IrCmd::CHECK_DIV_INT64:
@@ -126,10 +125,11 @@ inline bool isPseudo(IrCmd cmd)
 
 inline bool hasSideEffects(IrCmd cmd)
 {
-    if (cmd == IrCmd::INVOKE_FASTCALL)
+    // Return a value but also write VM registers
+    if (cmd == IrCmd::INVOKE_FASTCALL || cmd == IrCmd::CALL_ATOMIC_GC_GATED)
         return true;
 
-    if (FFlag::LuauCodegenCmpAnySideEffecting && cmd == IrCmd::CMP_ANY)
+    if (cmd == IrCmd::CMP_ANY)
         return true;
 
     if (isPseudo(cmd))

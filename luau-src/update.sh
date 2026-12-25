@@ -4,7 +4,7 @@ set -eu
 
 usage() {
     echo "Usage: $0 [--dry-run] [REF]"
-    echo "Update Luau from mlua-rs/luau (default ref: master)."
+    echo "Update Luau from luau-lang/luau, REF is a release tag such as 0.751 (default: master)."
 }
 
 die() {
@@ -29,7 +29,7 @@ for arg in "$@"; do
 done
 
 cd "$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
-repository=https://github.com/mlua-rs/luau.git
+repository=https://github.com/luau-lang/luau.git
 components="Ast Bytecode CodeGen Common Compiler Config Inliner Require VM"
 set --
 for component in $components; do
@@ -66,7 +66,7 @@ echo "Fetching $repository ($ref)..."
 git init --quiet "$temporary/source"
 git -C "$temporary/source" fetch --quiet --depth=100 "$repository" "$ref"
 commit=$(git -C "$temporary/source" rev-parse FETCH_HEAD)
-# The fork has no release tags. Include fixes after the latest release sync.
+# The release is named by the latest sync, also for a commit after it.
 git -C "$temporary/source" log --first-parent --format=%s "$commit" > "$temporary/history"
 version=$(sed -n 's|^Sync to upstream/release/\([0-9][0-9]*\)\([[:space:]].*\)\{0,1\}$|\1|p' "$temporary/history" | sed -n '1p')
 [ -n "$version" ] || die "no Luau release sync found in the fetched 100 commits"
@@ -95,5 +95,6 @@ for component in $components; do
     cp -R "$temporary/source/$component" "luau/$component"
 done
 replaced=
+sed -i.bak "s/^version = \"\(.*\)+luau.*\"/version = \"\1+luau$version\"/" Cargo.toml && rm Cargo.toml.bak
 
-echo "Done."
+echo "Done. Compare VM/include, luacode.h and luacodegen.h with mlua-sys/src/luau, and luau/Custom with VM/src."
