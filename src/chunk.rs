@@ -148,6 +148,8 @@ pub struct Chunk<'a> {
     pub(crate) source: IoResult<Cow<'a, [u8]>>,
     #[cfg(feature = "luau")]
     pub(crate) compiler: Option<Compiler>,
+    #[cfg(feature = "luau-jit")]
+    pub(crate) jit: Option<bool>,
 }
 
 /// Represents chunk mode (text or binary).
@@ -567,6 +569,26 @@ impl Chunk<'_> {
         self
     }
 
+    /// Sets whether this chunk is compiled to native code.
+    ///
+    /// Without a call the setting of the Lua instance counts, see [`Lua::enable_jit`].
+    ///
+    /// [`Lua::enable_jit`]: crate::Lua::enable_jit
+    #[cfg(any(feature = "luau-jit", doc))]
+    #[cfg_attr(docsrs, doc(cfg(feature = "luau-jit")))]
+    pub fn set_jit(mut self, enable: bool) -> Self {
+        self.jit = Some(enable);
+        self
+    }
+
+    // `None` leaves the choice to the Lua instance.
+    fn jit(&self) -> Option<bool> {
+        #[cfg(feature = "luau-jit")]
+        return self.jit;
+        #[cfg(not(feature = "luau-jit"))]
+        None
+    }
+
     /// Execute this chunk of code.
     ///
     /// This is equivalent to calling the chunk function with no arguments and no return values.
@@ -656,10 +678,15 @@ impl Chunk<'_> {
             self.compile();
         }
 
+        let jit = self.jit();
         let name = Self::convert_name(self.name)?;
-        self.lua
-            .lock()
-            .load_chunk(Some(&name), self.env?.as_ref(), self.mode, self.source?.as_ref())
+        self.lua.lock().load_chunk(
+            Some(&name),
+            self.env?.as_ref(),
+            self.mode,
+            self.source?.as_ref(),
+            jit,
+        )
     }
 
     /// Compiles the chunk and changes mode to binary.
@@ -676,7 +703,7 @@ impl Chunk<'_> {
             }
             #[cfg(not(feature = "luau"))]
             if let Ok(name) = Self::convert_name(self.name.clone())
-                && let Ok(func) = (self.lua.lock()).load_chunk(Some(&name), None, None, source.as_ref())
+                && let Ok(func) = (self.lua.lock()).load_chunk(Some(&name), None, None, source.as_ref(), None)
                 && let Ok(data) = func.try_dump(false)
             {
                 self.source = Ok(Cow::Owned(data));
@@ -743,7 +770,9 @@ impl Chunk<'_> {
 
         let name = Self::convert_name(self.name.clone())?;
         let env = self.env.as_ref().map_err(Error::clone)?.as_ref();
-        self.lua.lock().load_chunk(Some(&name), env, None, &source)
+        self.lua
+            .lock()
+            .load_chunk(Some(&name), env, None, &source, self.jit())
     }
 
     fn detect_mode(&self) -> ChunkMode {

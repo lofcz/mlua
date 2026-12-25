@@ -1454,6 +1454,8 @@ impl Lua {
             source: chunk.source(),
             #[cfg(feature = "luau")]
             compiler: unsafe { (*self.lock().extra.get()).compiler.clone() },
+            #[cfg(feature = "luau-jit")]
+            jit: None,
         }
     }
 

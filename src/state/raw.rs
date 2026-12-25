@@ -373,6 +373,7 @@ impl RawLua {
         env: Option<&Table>,
         mode: Option<ChunkMode>,
         source: &[u8],
+        jit: Option<bool>,
     ) -> Result<Function> {
         let state = self.state();
         unsafe {
@@ -387,7 +388,7 @@ impl RawLua {
             };
             // Luau and Lua 5.2 can trigger an exception during chunk loading.
             let status = protect_lua_mem!(self, 0, 1, |state| {
-                self.load_chunk_inner(state, name, env, mode, source)
+                self.load_chunk_inner(state, name, env, mode, source, jit)
             })?;
             match status {
                 ffi::LUA_OK => Ok(Function(self.try_pop_ref()?)),
@@ -403,6 +404,7 @@ impl RawLua {
         env: Option<&Table>,
         mode: *const c_char,
         source: &[u8],
+        #[cfg_attr(not(feature = "luau-jit"), allow(unused))] jit: Option<bool>,
     ) -> c_int {
         let status = ffi::luaL_loadbufferenv(
             state,
@@ -419,7 +421,10 @@ impl RawLua {
             },
         );
         #[cfg(feature = "luau-jit")]
-        if status == ffi::LUA_OK && (*self.extra.get()).enable_jit && ffi::luau_codegen_supported() != 0 {
+        if status == ffi::LUA_OK
+            && jit.unwrap_or((*self.extra.get()).enable_jit)
+            && ffi::luau_codegen_supported() != 0
+        {
             ffi::luau_codegen_compile(state, -1);
         }
         status

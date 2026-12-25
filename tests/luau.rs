@@ -683,6 +683,23 @@ fn test_fflags() {
 
 #[cfg(feature = "luau-jit")]
 #[test]
+fn test_chunk_jit() -> Result<()> {
+    let lua = Lua::new();
+    let code = "local n = 0 for i = 1, 1000 do n += i * 0.5 end return n";
+    // Whatever the Lua instance says, the chunk has the last word, as text and as an expression.
+    for enable in [true, false] {
+        lua.enable_jit(enable);
+        for jit in [true, false] {
+            assert_eq!(lua.load(code).set_jit(jit).eval::<f64>()?, 250250.0);
+            assert_eq!(lua.load("2 * 3").set_jit(jit).eval::<i32>()?, 6);
+            assert!(lua.load("return +").set_jit(jit).into_function().is_err());
+        }
+    }
+    Ok(())
+}
+
+#[cfg(feature = "luau-jit")]
+#[test]
 fn test_jit_inliner() -> Result<()> {
     let compiler = Compiler::new();
     let bytecode = compiler.compile("return 42")?;
