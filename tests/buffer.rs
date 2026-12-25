@@ -32,6 +32,12 @@ fn test_buffer() -> Result<()> {
     assert_eq!(buf1.len(), 5);
     assert_eq!(buf1.to_vec(), b"hello");
     assert_eq!(buf1.read_bytes::<3>(1), [b'e', b'l', b'l']);
+    let mut bytes = [0; 4];
+    buf1.read_into(0, &mut bytes);
+    assert_eq!(&bytes, b"hell");
+    buf1.read_into(buf1.len(), &mut []);
+    // Nothing writes to it meanwhile.
+    assert_eq!(unsafe { buf1.as_bytes() }, buf1.to_vec());
     buf1.write_bytes(1, b"i");
     assert_eq!(buf1.to_vec(), b"hillo");
 

@@ -50,6 +50,34 @@ impl Buffer {
         bytes
     }
 
+    /// Copies bytes from the buffer, from the given offset on, until the slice is full.
+    ///
+    /// Offset is 0-based.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `offset + bytes.len()` is greater than the buffer length.
+    #[track_caller]
+    pub fn read_into(&self, offset: usize, bytes: &mut [u8]) {
+        let lua = self.0.lua.lock();
+        let data = self.as_slice(&lua);
+        bytes.copy_from_slice(&data[offset..offset + bytes.len()]);
+    }
+
+    /// Returns the bytes of the buffer without a copy.
+    ///
+    /// # Safety
+    ///
+    /// Nothing may write to the buffer while the slice exists, no script and no other handle,
+    /// and the Lua instance has to live as long.
+    pub unsafe fn as_bytes(&self) -> &[u8] {
+        let lua = self.0.lua.lock();
+        unsafe {
+            let (buf, size) = self.as_raw_parts(&lua);
+            std::slice::from_raw_parts(buf, size)
+        }
+    }
+
     /// Writes given bytes to the buffer at the given offset.
     ///
     /// Offset is 0-based.
