@@ -582,7 +582,7 @@ impl RawLua {
     /// See [`Lua::create_string`]
     pub(crate) unsafe fn create_string(&self, s: &[u8]) -> Result<LuaString> {
         let state = self.state();
-        if self.unlikely_memory_error() {
+        if self.unlikely_memory_error_for(s.len()) {
             push_string(state, s, false)?;
             return Ok(LuaString(self.try_pop_ref()?));
         }
@@ -613,7 +613,7 @@ impl RawLua {
     #[cfg(feature = "luau")]
     pub(crate) unsafe fn create_buffer_with_capacity(&self, size: usize) -> Result<(*mut u8, crate::Buffer)> {
         let state = self.state();
-        if self.unlikely_memory_error() {
+        if self.unlikely_memory_error_for(size) {
             let ptr = crate::util::push_buffer(state, size, false)?;
             return Ok((ptr, crate::Buffer(self.try_pop_ref()?)));
         }
@@ -627,7 +627,7 @@ impl RawLua {
     /// See [`Lua::create_table_with_capacity`]
     pub(crate) unsafe fn create_table_with_capacity(&self, narr: usize, nrec: usize) -> Result<Table> {
         let state = self.state();
-        if self.unlikely_memory_error() {
+        if self.unlikely_memory_error_for(Self::table_size(narr, nrec)) {
             push_table(state, narr, nrec, false)?;
             return Ok(Table(self.try_pop_ref()?));
         }
@@ -651,7 +651,7 @@ impl RawLua {
 
         let iter = iter.into_iter();
         let lower_bound = iter.size_hint().0;
-        let protect = !self.unlikely_memory_error();
+        let protect = !self.unlikely_memory_error_for(Self::table_size(0, lower_bound));
         push_table(state, 0, lower_bound, protect)?;
         for (k, v) in iter {
             self.push(k)?;
@@ -676,7 +676,7 @@ impl RawLua {
 
         let iter = iter.into_iter();
         let lower_bound = iter.size_hint().0;
-        let protect = !self.unlikely_memory_error();
+        let protect = !self.unlikely_memory_error_for(Self::table_size(lower_bound, 0));
         push_table(state, lower_bound, 0, protect)?;
         for (i, v) in iter.enumerate() {
             self.push(v)?;
@@ -1091,6 +1091,9 @@ impl RawLua {
         }
 
         if self.owned {
+            #[cfg(feature = "luau")]
+            return (*(*self.extra.get()).mem_state).has_room_for(0);
+            #[cfg(not(feature = "luau"))]
             return (*self.extra.get()).unlikely_memory_error;
         }
 
@@ -1099,6 +1102,25 @@ impl RawLua {
             mem_state if !mem_state.is_null() => (*mem_state).memory_limit() == 0,
             _ => (*self.extra.get()).skip_memory_check, // Check the special flag (only for module mode)
         }
+    }
+
+    /// Same as [`RawLua::unlikely_memory_error`] for an allocation whose size the caller chooses.
+    #[inline]
+    pub(crate) unsafe fn unlikely_memory_error_for(&self, _size: usize) -> bool {
+        #[cfg(feature = "luau")]
+        if self.owned && !(*(*self.extra.get()).mem_state).has_room_for(_size) {
+            return false;
+        }
+        self.unlikely_memory_error()
+    }
+
+    /// An upper bound for the memory of a new table with this capacity.
+    #[inline]
+    fn table_size(narr: usize, nrec: usize) -> usize {
+        // A node holds two values and a link, and their number is a power of two.
+        const VALUE: usize = 16;
+        let nodes = nrec.saturating_mul(2);
+        (narr.saturating_mul(VALUE)).saturating_add(nodes.saturating_mul(3 * VALUE))
     }
 
     pub(crate) unsafe fn make_userdata<T>(&self, data: UserDataStorage<T>) -> Result<AnyUserData>

@@ -15,6 +15,9 @@ pub(crate) struct MemoryState {
     // Indicates that the memory limit was reached on the last allocation.
     #[cfg(feature = "luau")]
     limit_reached: bool,
+    // The size of the largest block that was ever allocated.
+    #[cfg(feature = "luau")]
+    largest_block: usize,
 }
 
 impl MemoryState {
@@ -52,6 +55,27 @@ impl MemoryState {
         let prev_limit = self.memory_limit;
         self.memory_limit = limit.min(isize::MAX as usize) as isize;
         prev_limit as usize
+    }
+
+    /// Whether one call of the C API that asks for `size` bytes cannot reach the memory limit.
+    ///
+    /// Besides what its caller asks for, such a call only grows something that exists: a table, a
+    /// stack or the table of strings. A stack and the table of strings double. A table that is
+    /// rehashed gets at most twice the slots that its entries need, and an entry that moves from
+    /// the array (16 bytes) into the hash part (32 bytes) needs twice the memory there. So the new
+    /// blocks are at most four times the old array and twice the old hash part, each of which is
+    /// no larger than the largest block so far. The reserve covers what has a fixed size: pages of
+    /// the allocator, threads, userdata.
+    #[cfg(feature = "luau")]
+    #[inline]
+    pub(crate) fn has_room_for(&self, size: usize) -> bool {
+        const RESERVE: usize = 1 << 20;
+        self.memory_limit == 0
+            || (self.largest_block.saturating_mul(6))
+                .saturating_add(self.used_memory())
+                .saturating_add(size)
+                .saturating_add(RESERVE)
+                <= self.memory_limit()
     }
 
     // This function is used primarily for calling `lua_pushcfunction` in lua5.1/jit/luau
@@ -131,6 +155,10 @@ unsafe extern "C" fn allocator(
         return ptr::null_mut();
     }
     mem_state.used_memory = new_used_memory;
+    #[cfg(feature = "luau")]
+    {
+        mem_state.largest_block = mem_state.largest_block.max(nsize);
+    }
 
     if ptr.is_null() {
         // Allocate new memory

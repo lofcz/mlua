@@ -43,9 +43,10 @@ everything else, and for issues that are not about the points below, please turn
 | `Lua::view`, `Table::view`: read nested tables where they lie on the stack, without a handle for each | here |
 | `Buffer::read_into`, `Buffer::as_bytes` | here |
 | `Chunk::set_jit`: native code for one chunk | here |
+| With a memory limit, calls are protected only near it, so that a limit costs next to nothing far below it (Luau) | here |
 
 Left out on purpose: [#754](https://github.com/mlua-rs/mlua/pull/754), a limit for a single
-allocation, as it adds a comparison to every allocation.
+allocation, which nothing here needs.
 
 The branch is not on crates.io. Depend on it by revision:
 

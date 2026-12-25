@@ -56,6 +56,9 @@ pub(crate) struct ExtraData {
     pub(super) libs: StdLib,
     // Cached allocation protection decision for owned states
     pub(super) unlikely_memory_error: bool,
+    // The allocator state of an owned Lua state, which never changes
+    #[cfg(feature = "luau")]
+    pub(super) mem_state: *const MemoryState,
     // Used in module mode
     pub(super) skip_memory_check: bool,
 
@@ -198,6 +201,8 @@ impl ExtraData {
                 let mem_state = MemoryState::get(state);
                 !mem_state.is_null() && (*mem_state).memory_limit() == 0
             },
+            #[cfg(feature = "luau")]
+            mem_state: MemoryState::get(state),
             skip_memory_check: false,
             ref_thread,
             // We need some reserved stack space to move values in and out of the ref stack.

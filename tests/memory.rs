@@ -227,3 +227,75 @@ fn test_gc_error() {
         Ok(()) => panic!("__gc error did not result in error"),
     }
 }
+
+// Far below the limit nothing is protected against it. Whatever reaches the limit from Rust must
+// still come back as an error, however large the last step is.
+#[cfg(feature = "luau")]
+#[test]
+fn test_memory_limit_from_rust() -> Result<()> {
+    const MB: usize = 1 << 20;
+
+    fn fill(limit: usize, mut step: impl FnMut(&Lua, &Table, usize) -> Result<()>) -> Result<()> {
+        let lua = Lua::new();
+        lua.set_memory_limit(limit)?;
+        let kept = lua.create_table()?;
+        for i in 1.. {
+            match step(&lua, &kept, i) {
+                Ok(()) => {}
+                Err(Error::MemoryError(_)) => break,
+                Err(err) => return Err(err),
+            }
+        }
+        // The state still works
+        drop(kept);
+        lua.gc_collect()?;
+        lua.gc_collect()?;
+        assert_eq!(lua.load("return #('x'):rep(100)").eval::<usize>()?, 100);
+        Ok(())
+    }
+
+    for limit in [2 * MB, 9 * MB + 12345, 24 * MB] {
+        // The array doubles, up to a quarter of the limit at once
+        fill(limit, |_, kept, i| kept.raw_set(i, i))?;
+        // The hash part doubles, and so does the table of strings
+        fill(limit, |_, kept, i| kept.raw_set(format!("name {i}"), i))?;
+        // Every other place: entries move between the parts
+        fill(limit, |_, kept, i| kept.raw_set(i * 2, i))?;
+        fill(limit, |lua, kept, i| {
+            kept.raw_push(lua.create_table_with_capacity(i % 7, i % 5)?)
+        })?;
+        fill(limit, |lua, kept, _| {
+            kept.raw_push(lua.create_function(|_, ()| Ok(()))?)
+        })?;
+        fill(limit, |lua, kept, _| {
+            kept.raw_push(lua.create_thread(lua.create_function(|_, ()| Ok(()))?)?)
+        })?;
+        fill(limit, |lua, kept, i| kept.raw_push(lua.create_any_userdata(i)?))?;
+        fill(limit, |lua, kept, i| {
+            kept.raw_push(lua.create_sequence_from(0..i * 100)?)?;
+            kept.raw_push(lua.create_table_from((0..i * 50).map(|n| (n * 3, n)))?)
+        })?;
+    }
+
+    // One request that is larger than all that is left
+    let lua = Lua::new();
+    lua.set_memory_limit(8 * MB)?;
+    for size in [4 * MB, 8 * MB, 100 * MB] {
+        let text = "x".repeat(size);
+        let string = lua.create_string(&text).map(drop);
+        let pushed = lua.globals().raw_set("text", text.as_str());
+        let buffer = lua.create_buffer(text.as_bytes()).map(drop);
+        let array = lua.create_table_with_capacity(size / 16, 0).map(drop);
+        let hash = lua.create_table_with_capacity(0, size / 32).map(drop);
+        for result in [string, pushed, buffer, array, hash] {
+            assert!(
+                size == 4 * MB || matches!(result, Err(Error::MemoryError(_))),
+                "{result:?}"
+            );
+        }
+        lua.globals().raw_remove("text")?;
+        lua.gc_collect()?;
+    }
+
+    Ok(())
+}
