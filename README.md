@@ -29,6 +29,34 @@ Lua 5.1–5.5 and Luau support `wasm32-unknown-unknown` with a WASI C runtime an
 [GitHub Actions]: https://github.com/mlua-rs/mlua/actions
 [Luau]: https://luau.org
 
+## About this fork
+
+This is [mlua](https://github.com/mlua-rs/mlua) 0.12.3 with a newer Luau and a few additions. For
+everything else, and for issues that are not about the points below, please turn to upstream.
+
+| Change | From |
+|---|---|
+| Luau 0.751 instead of 0.748. Its sources lie in `luau-src/`, the crate [luau0-src](https://github.com/mlua-rs/luau-src-rs) by Aleksandr Orlenko, under its own MIT licence | here |
+| `Thread::close`: a coroutine that is over for good | [#517](https://github.com/mlua-rs/mlua/pull/517), rebased |
+| `loadstring` returns `nil` and the message of a syntax error | [#768](https://github.com/mlua-rs/mlua/pull/768) |
+| Memory accounting on 32-bit targets | [#770](https://github.com/mlua-rs/mlua/pull/770) |
+| `Lua::view`, `Table::view`: read nested tables where they lie on the stack, without a handle for each | here |
+| `Buffer::read_into`, `Buffer::as_bytes` | here |
+| `Chunk::set_jit`: native code for one chunk | here |
+
+Left out on purpose: [#754](https://github.com/mlua-rs/mlua/pull/754), a limit for a single
+allocation, as it adds a comparison to every allocation.
+
+The branch is not on crates.io. Depend on it by revision:
+
+```toml
+[dependencies]
+mlua = { git = "https://github.com/lofcz/mlua", rev = "...", features = ["luau"] }
+```
+
+To raise Luau, commit or stash everything, run `luau-src/update.sh 0.752` with the wanted release,
+and compare what its last line names. `luau-src/luau/Custom` belongs to luau0-src and stays.
+
 ## Usage
 
 ### Feature flags
