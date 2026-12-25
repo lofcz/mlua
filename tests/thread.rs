@@ -285,6 +285,66 @@ fn test_coroutine_panic() {
 }
 
 #[test]
+#[cfg(any(feature = "lua55", feature = "lua54", feature = "luau"))]
+fn test_thread_close() -> Result<()> {
+    use mlua::{AnyUserData, UserData};
+    use std::sync::Arc;
+
+    struct MyUserData(#[allow(unused)] Arc<()>);
+    impl UserData for MyUserData {}
+
+    let lua = Lua::new();
+    let func: Function = lua.load("function(ud) coroutine.yield(1) return ud end").eval()?;
+
+    // Never started
+    let thread = lua.create_thread(func.clone())?;
+    thread.close()?;
+    assert!(thread.is_finished());
+    assert!(thread.resume::<()>(()).is_err());
+
+    // Suspended: what it holds is released
+    let arc = Arc::new(());
+    let thread = lua.create_thread(func.clone())?;
+    thread.resume::<i32>(MyUserData(arc.clone()))?;
+    lua.gc_collect()?;
+    assert_eq!(Arc::strong_count(&arc), 2);
+    thread.close()?;
+    assert!(thread.is_finished() && !thread.is_resumable());
+    lua.gc_collect()?;
+    assert_eq!(Arc::strong_count(&arc), 1);
+
+    // Again, and back to life with a function
+    thread.close()?;
+    thread.reset(func.clone())?;
+    assert_eq!(thread.resume::<i32>(())?, 1);
+    assert!(thread.resume::<Option<AnyUserData>>(())?.is_none());
+    assert!(thread.is_finished());
+
+    // A failed one
+    let thread = lua.create_thread(lua.load("error('oops')").into_function()?)?;
+    assert!(thread.resume::<()>(()).is_err());
+    assert!(thread.is_error());
+    #[cfg(any(feature = "lua55", feature = "lua54"))]
+    assert!(thread.close().is_err());
+    #[cfg(feature = "luau")]
+    thread.close()?;
+    assert!(thread.is_finished());
+
+    // Neither the running thread nor one that waits for another
+    let outer = lua.create_thread(lua.create_function(|lua, outer: mlua::Thread| {
+        assert!(lua.current_thread().close().is_err());
+        let inner = lua.create_thread(lua.create_function(move |_, ()| {
+            assert!(outer.is_normal());
+            assert!(outer.close().is_err());
+            Ok(())
+        })?)?;
+        inner.resume::<()>(())
+    })?)?;
+    outer.resume::<()>(outer.clone())?;
+    outer.close()
+}
+
+#[test]
 fn test_thread_pointer() -> Result<()> {
     let lua = Lua::new();
 
