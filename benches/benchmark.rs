@@ -82,6 +82,30 @@ fn table_get_set(c: &mut Criterion) {
     });
 }
 
+fn table_get_set_limited(c: &mut Criterion) {
+    let lua = Lua::new();
+    lua.set_memory_limit(1 << 29).unwrap();
+
+    c.bench_function("table [get and set, memory limit]", |b| {
+        b.iter_batched(
+            || {
+                collect_gc_twice(&lua);
+                lua.create_table().unwrap()
+            },
+            |table| {
+                for (i, s) in ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j"]
+                    .into_iter()
+                    .enumerate()
+                {
+                    table.raw_set(s, i).unwrap();
+                    assert_eq!(table.raw_get::<usize>(s).unwrap(), i);
+                }
+            },
+            BatchSize::SmallInput,
+        );
+    });
+}
+
 fn table_traversal_pairs(c: &mut Criterion) {
     let lua = Lua::new();
 
@@ -523,6 +547,7 @@ criterion_group! {
         table_create_array,
         table_create_hash,
         table_get_set,
+        table_get_set_limited,
         table_traversal_pairs,
         table_traversal_for_each,
         table_traversal_sequence,
