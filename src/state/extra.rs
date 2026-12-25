@@ -108,6 +108,11 @@ pub(crate) struct ExtraData {
     pub(super) enable_jit: bool,
     #[cfg(feature = "luau")]
     pub(crate) mem_categories: Vec<std::ffi::CString>,
+    // Stacks of the views, one for every level of `Lua::view` within `Lua::view`
+    #[cfg(feature = "luau")]
+    pub(crate) view_threads: Vec<*mut ffi::lua_State>,
+    #[cfg(feature = "luau")]
+    pub(crate) view_level: usize,
 }
 
 impl Drop for ExtraData {
@@ -233,6 +238,10 @@ impl ExtraData {
             running_gc: false,
             #[cfg(feature = "luau")]
             mem_categories: vec![std::ffi::CString::new("main").unwrap()],
+            #[cfg(feature = "luau")]
+            view_threads: Vec::new(),
+            #[cfg(feature = "luau")]
+            view_level: 0,
         }));
 
         // Store it in the registry

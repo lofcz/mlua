@@ -131,6 +131,12 @@ impl RawLua {
             .unwrap_or_else(|| self.state())
     }
 
+    #[cfg(feature = "luau")]
+    #[inline(always)]
+    pub(crate) fn extra(&self) -> *mut ExtraData {
+        self.extra.get()
+    }
+
     #[inline(always)]
     pub(crate) fn ref_thread(&self) -> *mut ffi::lua_State {
         unsafe { (*self.extra.get()).ref_thread }

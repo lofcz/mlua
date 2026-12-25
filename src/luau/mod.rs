@@ -20,6 +20,7 @@ use crate::types::MaybeSend;
 pub use heap_dump::HeapDump;
 pub use interrupt::InterruptHandle;
 pub use require::{FsRequirer, NavigateError, Require};
+pub use view::{Entries, Items, View, ViewKind};
 
 #[cfg(feature = "luau-jit")]
 pub(crate) fn init_jit_flags() {
@@ -185,3 +186,4 @@ mod heap_dump;
 mod interrupt;
 mod json;
 mod require;
+mod view;

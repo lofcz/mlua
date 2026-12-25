@@ -110,6 +110,81 @@ fn table_traversal_for_each(c: &mut Criterion) {
     });
 }
 
+// Fifteen records of six fields, two of them small lists: read by handles and by a view.
+#[cfg(feature = "luau")]
+fn table_records(c: &mut Criterion) {
+    let lua = Lua::new();
+    let records: LuaTable = lua
+        .load(
+            r#"
+            local list = {}
+            for i = 1, 15 do
+                list[i] = {name = "record " .. i, at = {i, 2.5}, scale = {1, 1}, seconds = i / 3, seed = i, held = true}
+            end
+            return list
+        "#,
+        )
+        .eval()
+        .unwrap();
+
+    c.bench_function("table [records by handles]", |b| {
+        b.iter(|| {
+            let (mut sum, mut text) = (0.0, 0);
+            records
+                .for_each_value(|record: LuaTable| {
+                    record.for_each(|key: LuaString, value: LuaValue| {
+                        text += key.as_bytes().len();
+                        match value {
+                            LuaValue::Table(list) => list.for_each_value(|n: f64| {
+                                sum += n;
+                                Ok(())
+                            })?,
+                            LuaValue::String(s) => text += s.as_bytes().len(),
+                            LuaValue::Number(n) => sum += n,
+                            LuaValue::Integer(n) => sum += n as f64,
+                            _ => {}
+                        }
+                        Ok(())
+                    })
+                })
+                .unwrap();
+            (sum, text)
+        });
+    });
+
+    c.bench_function("table [records by view]", |b| {
+        b.iter(|| {
+            let (mut sum, mut text) = (0.0, 0);
+            records
+                .view(|mut records| {
+                    let mut records = records.items().unwrap();
+                    while let Some(mut record) = records.next() {
+                        let mut fields = record.entries().unwrap();
+                        while fields.advance() {
+                            text += fields.key().as_bytes().map_or(0, <[u8]>::len);
+                            let mut value = fields.value();
+                            if let Some(n) = value.as_number() {
+                                sum += n;
+                            } else if let Some(s) = value.as_bytes() {
+                                text += s.len();
+                            } else {
+                                let mut list = value.items().unwrap();
+                                while let Some(n) = list.next() {
+                                    sum += n.as_number().unwrap();
+                                }
+                            }
+                        }
+                    }
+                })
+                .unwrap();
+            (sum, text)
+        });
+    });
+}
+
+#[cfg(not(feature = "luau"))]
+fn table_records(_: &mut Criterion) {}
+
 fn table_traversal_sequence(c: &mut Criterion) {
     let lua = Lua::new();
 
@@ -451,6 +526,7 @@ criterion_group! {
         table_traversal_pairs,
         table_traversal_for_each,
         table_traversal_sequence,
+        table_records,
         table_ref_clone,
 
         function_create,
