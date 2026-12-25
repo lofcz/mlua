@@ -23,6 +23,8 @@ rustdoc-args = ["--cfg", "docsrs"]
 members = [
     "mlua_derive",
     "mlua-sys",
+    "luau-src",
+    "luau-src/testcrate",
 ]
 
 [features]
