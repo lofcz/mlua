@@ -5,6 +5,10 @@
 #[cfg(feature = "mlua")]
 pub mod mlu;
 
+#[cfg(feature = "mlua_luau")]
+pub mod bindings;
+pub mod luau;
+
 mod export_instance;
 mod exported_function;
 mod macro_expressions;
@@ -487,7 +491,7 @@ pub fn get_generics(to_check: &Type) -> HashSet<&Name> {
             .collect(),
         Type::Array(x) => get_generics(x.as_ref()),
         Type::Single(x) => {
-            let mut set = HashSet::new();
+            let mut set: HashSet<_> = x.generics.iter().flat_map(get_generics).collect();
             if x.kind == KindOfType::Generic {
                 set.insert(&x.name);
             }
