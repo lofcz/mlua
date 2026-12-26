@@ -242,7 +242,10 @@ fn literal(bytes: &[u8]) -> String {
     result
 }
 
-fn property(name: &[u8]) -> String {
+/// Render a field name in Luau table type syntax. Ordinary identifiers
+/// stay bare. Reserved words and other keys use a bracketed string literal,
+/// for example `["cast-spin"]`. Append the field's colon and type separately.
+pub fn render_property(name: &[u8]) -> String {
     match std::str::from_utf8(name).ok().and_then(|s| identifier(s).ok()) {
         Some(name) => name.to_owned(),
         None => format!("[{}]", literal(name)),
@@ -302,7 +305,7 @@ fn declarations(walker: &TypeWalker, access: &str, indexer: &str) -> Result<Stri
                 out.push_str("{\n");
                 let mut fields = BTreeMap::new();
                 for field in record.fields.iter().chain(&record.static_fields) {
-                    let key = property(&field.name);
+                    let key = render_property(&field.name);
                     let value = render_value(&field.ty, &bound, indexer)?;
                     if let Some(old) = fields.insert(key.clone(), value.clone()) {
                         if old != value {
@@ -311,7 +314,7 @@ fn declarations(walker: &TypeWalker, access: &str, indexer: &str) -> Result<Stri
                     }
                 }
                 for method in record.all_functions().filter(|f| !f.is_meta_method) {
-                    let key = property(&method.name);
+                    let key = render_property(&method.name);
                     let value = render(&method.into_type(), &bound)?;
                     if fields.insert(key.clone(), value).is_some() {
                         return Err(format!("duplicate method {key}"));
@@ -418,6 +421,15 @@ mod tests {
             render_declarations(&walker).unwrap(),
             "export type Cell<T> = {\n    get: (self: Cell<T>) -> T,\n}\n"
         );
+    }
+
+    #[test]
+    fn table_property_syntax_preserves_serialized_names() {
+        assert_eq!(render_property(b"castSpin"), "castSpin");
+        assert_eq!(render_property(b"end"), r#"["end"]"#);
+        assert_eq!(render_property(b"cast-spin"), r#"["cast-spin"]"#);
+        assert_eq!(render_property(b"a\"b\\c"), r#"["a\"b\\c"]"#);
+        assert_eq!(render_property(b"\n\xff"), r#"["\x0a\xff"]"#);
     }
 
     #[test]
