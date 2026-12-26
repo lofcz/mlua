@@ -65,7 +65,9 @@ snapshots, register the related types on one walker and use
 read-only as well. The host still owns freezing the runtime tables.
 
 The derive respects Serde field names and skipped fields. A Serde default
-allows missing input. With `#[luau(name = "Room", output)]`, defaulted fields
+allows missing input. For input records with `#[serde(deny_unknown_fields)]`,
+Luau checks table literals against the canonical keys. Serde aliases remain
+available to the Rust deserializer. With `#[luau(name = "Room", output)]`, defaulted fields
 are required on output unless optional, for example through `Option<T>` or
 `skip_serializing_if`.
 

@@ -299,6 +299,18 @@ fn declarations(walker: &TypeWalker, access: &str, indexer: &str) -> Result<Stri
                 writeln!(out, "{}", values.join(" | ")).unwrap();
             }
             TypeGenerator::Record(record) => {
+                #[cfg(feature = "mlua_luau")]
+                if record.luau_deny_unknown_fields
+                    && record
+                        .implements
+                        .iter()
+                        .any(|base| matches!(base, Type::Map(_) | Type::Array(_) | Type::ReadOnly(_)))
+                {
+                    return Err(format!(
+                        "{} denies unknown fields but has an indexer",
+                        alias.name.0
+                    ));
+                }
                 // Luau checks sparse literals against one table with both
                 // named fields and a read indexer. A map intersection can
                 // instead require the literal to supply an indexer itself.
@@ -323,6 +335,10 @@ fn declarations(walker: &TypeWalker, access: &str, indexer: &str) -> Result<Stri
                         write!(out, "{} & ", render_type(base)?).unwrap();
                     }
                     out.push_str("{\n");
+                }
+                #[cfg(feature = "mlua_luau")]
+                if record.luau_deny_unknown_fields {
+                    writeln!(out, "    {access}[never]: never,").unwrap();
                 }
                 let mut fields = BTreeMap::new();
                 for field in record.fields.iter().chain(&record.static_fields) {

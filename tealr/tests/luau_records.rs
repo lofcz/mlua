@@ -105,9 +105,65 @@ fn conditional_output_does_not_make_input_optional() {
 }
 
 #[test]
+fn strict_input_uses_canonical_keys_and_round_trips() {
+    #[derive(Debug, Default, Deserialize, LuauRecord)]
+    #[serde(default, rename_all = "camelCase", deny_unknown_fields)]
+    struct Loadout {
+        gear_on: bool,
+        #[serde(rename = "classXP", alias = "xp")]
+        class_xp: u32,
+    }
+
+    let data: Loadout = serde_json::from_str(r#"{"gearOn":true,"xp":12}"#).unwrap();
+    assert!(data.gear_on);
+    assert_eq!(data.class_xp, 12);
+    assert!(serde_json::from_str::<Loadout>(r#"{"classXp":12}"#).is_err());
+
+    let types = TypeWalker::new().process_type::<Loadout>();
+    let json = types.to_json().unwrap();
+    assert!(json.contains(r#""luau_deny_unknown_fields":true"#));
+    let decoded: TypeWalker = serde_json::from_str(&json).unwrap();
+    let tealr::TypeGenerator::Record(record) = &decoded.given_types[0] else {
+        panic!("expected a record");
+    };
+    assert!(record.implements.is_empty());
+    assert_eq!(tealr::type_to_string(&record.ty, false), "Loadout");
+    let expected =
+        "export type Loadout = {\n    [never]: never,\n    classXP: number?,\n    gearOn: boolean?,\n}\n";
+    assert_eq!(luau::render_declarations(&decoded).unwrap(), expected);
+    assert_eq!(
+        luau::render_frozen_declarations(&decoded).unwrap(),
+        expected.replace("    ", "    read ")
+    );
+}
+
+#[test]
+fn strict_input_rejects_conflicting_indexers() {
+    use tealr::{ToTypename, Type, TypeGenerator};
+
+    #[derive(LuauRecord)]
+    #[serde(deny_unknown_fields)]
+    struct Strict {}
+
+    let map = BTreeMap::<String, u32>::to_typename();
+    for base in [
+        Type::ReadOnly(Box::new(map.clone())),
+        map,
+        Vec::<u32>::to_typename(),
+    ] {
+        let mut types = TypeWalker::new().process_type::<Strict>();
+        let TypeGenerator::Record(record) = &mut types.given_types[0] else {
+            panic!("expected a record");
+        };
+        record.implements.push(base);
+        assert!(luau::render_declarations(&types).unwrap_err().contains("indexer"));
+    }
+}
+
+#[test]
 fn field_names_and_optional_values_follow_serialized_output() {
     #[derive(serde::Serialize, Default, LuauRecord)]
-    #[serde(rename_all = "camelCase", default)]
+    #[serde(rename_all = "camelCase", default, deny_unknown_fields)]
     #[luau(output)]
     struct Progress {
         #[serde(default)]
@@ -125,6 +181,9 @@ fn field_names_and_optional_values_follow_serialized_output() {
         serde_json::json!({"firstTimeGoldReceived":false, "classXP":0, "lastShop":null})
     );
     let types = TypeWalker::new().process_type::<Progress>();
+    let json = types.to_json().unwrap();
+    assert!(!json.contains("luau_deny_unknown_fields"));
+    let types: TypeWalker = serde_json::from_str(&json).unwrap();
     assert_eq!(
         luau::render_declarations(&types).unwrap(),
         "export type Progress = {\n    classXP: number,\n    firstTimeGoldReceived: boolean,\n    lastShop: string?,\n    newItems: {number}?,\n}\n"

@@ -13,6 +13,7 @@ struct Options {
     optional: bool,
     defaulted: bool,
     skip_serializing_if: bool,
+    deny_unknown_fields: bool,
     output: bool,
     skip: bool,
     as_type: Option<Type>,
@@ -116,8 +117,10 @@ fn options(attrs: &[Attribute], container: bool) -> Result<Options> {
                 result.skip = true;
             } else if !container && !serde && key.is_ident("as_type") {
                 result.as_type = Some(literal(&item)?.parse()?);
-            } else if serde && (key.is_ident("deny_unknown_fields") || key.is_ident("alias")) {
-                // Neither changes the canonical field names.
+            } else if container && serde && key.is_ident("deny_unknown_fields") {
+                result.deny_unknown_fields = true;
+            } else if serde && key.is_ident("alias") {
+                // Luau authors use canonical names even if older data used aliases.
             } else {
                 return Err(Error::new_spanned(item, "unsupported Luau record attribute"));
             }
@@ -170,11 +173,13 @@ pub(super) fn expand(input: DeriveInput) -> Result<TokenStream> {
             record.fields.push(::tealr::luau::field::<#ty>(#label, #optional));
         });
     }
+    let closed = record.deny_unknown_fields && !record.output;
     definition(
         ident,
         name,
         quote! {
             let mut record = ::tealr::RecordGenerator::new::<Self>(false);
+            record.luau_deny_unknown_fields = #closed;
             #(#members)*
             record.into()
         },

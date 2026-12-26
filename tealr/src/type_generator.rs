@@ -307,6 +307,10 @@ pub struct RecordGenerator {
     ///
     /// In teal, this becomes `interface ThisType is ImplementingType`
     pub implements: Vec<Type>,
+    /// Reject unknown keys in Luau literals for strict Serde input records.
+    #[cfg(feature = "mlua_luau")]
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub luau_deny_unknown_fields: bool,
 }
 
 impl From<RecordGenerator> for TypeGenerator {
@@ -345,6 +349,8 @@ impl RecordGenerator {
             tag: None,
             macro_expressions: Default::default(),
             implements: Default::default(),
+            #[cfg(feature = "mlua_luau")]
+            luau_deny_unknown_fields: false,
         }
     }
     /// creates an iterator that goes over the various method and function fields
