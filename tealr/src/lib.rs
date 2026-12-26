@@ -1,5 +1,7 @@
 #![warn(missing_docs)]
-#![doc = include_str!("../README.md")]
+// The README's sole example installs Luau bindings. Always publish the
+// instructions, but only run the example when those bindings are available.
+#![cfg_attr(any(not(doctest), feature = "mlua_luau"), doc = include_str!("../README.md"))]
 
 ///traits and types specific to mlua
 #[cfg(feature = "mlua")]
