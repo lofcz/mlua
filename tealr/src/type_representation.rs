@@ -248,15 +248,30 @@ impl ToTypename for FunctionM {
     }
 }
 
+#[cfg(feature = "mlua_luau")]
+fn input<T: ToTypename>() -> Type {
+    T::luau_input().unwrap_or_else(T::to_typename)
+}
+
 impl<T: ToTypename> ToTypename for Vec<T> {
     fn to_typename() -> Type {
         Type::Array(T::to_typename().into())
+    }
+
+    #[cfg(feature = "mlua_luau")]
+    fn luau_input() -> Option<Type> {
+        Some(Type::ReadOnly(Type::Array(input::<T>().into()).into()))
     }
 }
 
 impl<T: ToTypename, const N: usize> ToTypename for [T; N] {
     fn to_typename() -> Type {
         Vec::<T>::to_typename()
+    }
+
+    #[cfg(feature = "mlua_luau")]
+    fn luau_input() -> Option<Type> {
+        Vec::<T>::luau_input()
     }
 }
 
@@ -270,6 +285,14 @@ impl<T: ToTypename> ToTypename for Option<T> {
         #[cfg(not(feature = "mlua_luau"))]
         T::to_typename()
     }
+
+    #[cfg(feature = "mlua_luau")]
+    fn luau_input() -> Option<Type> {
+        Some(Type::Or(vec![
+            T::luau_input()?,
+            Type::new_single("nil", KindOfType::Builtin),
+        ]))
+    }
 }
 
 impl<K: ToTypename, V: ToTypename, S> ToTypename for HashMap<K, V, S> {
@@ -279,6 +302,11 @@ impl<K: ToTypename, V: ToTypename, S> ToTypename for HashMap<K, V, S> {
             value: V::to_typename().into(),
         })
     }
+
+    #[cfg(feature = "mlua_luau")]
+    fn luau_input() -> Option<Type> {
+        BTreeMap::<K, V>::luau_input()
+    }
 }
 
 impl<K: ToTypename, V: ToTypename> ToTypename for BTreeMap<K, V> {
@@ -287,6 +315,14 @@ impl<K: ToTypename, V: ToTypename> ToTypename for BTreeMap<K, V> {
             key: K::to_typename().into(),
             value: V::to_typename().into(),
         })
+    }
+
+    #[cfg(feature = "mlua_luau")]
+    fn luau_input() -> Option<Type> {
+        Some(Type::ReadOnly(Box::new(Type::Map(MapRepresentation {
+            key: input::<K>().into(),
+            value: input::<V>().into(),
+        }))))
     }
 }
 ///Creates the body of the type, so the functions and fields it exposes.

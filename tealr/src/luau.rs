@@ -33,6 +33,8 @@ pub fn field<T: crate::ToTypename>(name: &'static str, optional: bool) -> crate:
 }
 
 /// Render the signature of a Rust binding, including multi-value arguments and results.
+/// With `mlua_luau`, owned input collections can be read-only. Returned tables
+/// and table handles that a callback may write to retain their declared access.
 ///
 /// ```
 /// use tealr::luau::render_function;
@@ -40,7 +42,7 @@ pub fn field<T: crate::ToTypename>(name: &'static str, optional: bool) -> crate:
 /// ```
 pub fn render_function<A: TealMultiValue, R: TealMultiValue>() -> Result<String, String> {
     render_type(&Type::Function(FunctionRepresentation {
-        params: A::get_types_as_params(),
+        params: A::get_input_params(),
         returns: R::get_types(),
     }))
 }
@@ -90,6 +92,16 @@ fn render(ty: &Type, bound: &[&str]) -> Result<String, String> {
 
 fn render_value(ty: &Type, bound: &[&str], access: &str) -> Result<String, String> {
     let nested = |item: &Type| render_value(item, bound, access);
+    // Frozen records propagate access to every indexer. A collection copied
+    // into Rust may itself hold mutable table handles, so only qualify it.
+    let indexer = access;
+    #[cfg(feature = "mlua_luau")]
+    let (ty, indexer) = match ty {
+        Type::ReadOnly(inner) if matches!(inner.as_ref(), Type::Array(_) | Type::Map(_)) => {
+            (inner.as_ref(), "read ")
+        }
+        _ => (ty, indexer),
+    };
     match ty {
         Type::Single(single) => {
             let raw = single.name.0.as_ref();
@@ -109,9 +121,9 @@ fn render_value(ty: &Type, bound: &[&str], access: &str) -> Result<String, Strin
                 Ok(format!("{name}<{}>", args.join(", ")))
             }
         }
-        Type::Array(inner) => Ok(format!("{{{access}{}}}", nested(inner)?)),
+        Type::Array(inner) => Ok(format!("{{{indexer}{}}}", nested(inner)?)),
         Type::Map(map) => Ok(format!(
-            "{{{access}[{}]: {}}}",
+            "{{{indexer}[{}]: {}}}",
             nested(&map.key)?,
             nested(&map.value)?
         )),
@@ -178,6 +190,8 @@ fn render_value(ty: &Type, bound: &[&str], access: &str) -> Result<String, Strin
             };
             Ok(format!("{prefix}({}) -> {result}", params.join(", ")))
         }
+        #[cfg(feature = "mlua_luau")]
+        Type::ReadOnly(_) => Err("read-only indexer requires a collection".into()),
         Type::Variadic(_) | Type::Tuple(_) => Err("unexpected pack in a value type".into()),
     }
 }
@@ -342,7 +356,11 @@ mod tests {
         assert_eq!(render_function::<(), ()>().unwrap(), "() -> ()");
         assert_eq!(
             render_function::<(u32, Vec<Actor>), (bool, BTreeMap<String, f32>)>().unwrap(),
-            "(number, {Actor}) -> (boolean, {[string]: number})"
+            if cfg!(feature = "mlua_luau") {
+                "(number, {read Actor}) -> (boolean, {[string]: number})"
+            } else {
+                "(number, {Actor}) -> (boolean, {[string]: number})"
+            }
         );
         let t = Type::new_single("T", KindOfType::Generic);
         let callback = Type::Function(FunctionRepresentation {

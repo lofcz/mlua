@@ -202,6 +202,10 @@ pub enum Type {
             tealr(remote =  Type))]
         Box<Type>,
     ),
+    /// A Luau collection with a read-only indexer. Values inside the
+    /// collection retain their own access mode.
+    #[cfg(feature = "mlua_luau")]
+    ReadOnly(#[cfg_attr(feature = "self_to_lua", tealr(remote = Type))] Box<Type>),
     ///This one doesn't really exist in lua/teal but will expand in (A,B,C)
     ///Sometimes useful for the return type or parameters but should be used _very_ carefully
     ///As it can _easily_ break things
@@ -278,6 +282,20 @@ impl Type {
 pub trait ToTypename {
     ///generates the type representation
     fn to_typename() -> Type;
+    /// A different shape accepted when converting a Luau argument to Rust.
+    /// Owned collections copy their elements, so the input indexer need not
+    /// be writable. By default the normal parameter declaration is used.
+    fn luau_input() -> Option<Type> {
+        None
+    }
+    /// Parameter declaration for the Lua-to-Rust direction only. Callback
+    /// types and results continue to use their ordinary representation.
+    fn to_input_params() -> Vec<FunctionParam> {
+        match Self::luau_input() {
+            Some(ty) => vec![FunctionParam { param_name: None, ty }],
+            None => Self::to_function_param(),
+        }
+    }
     ///generates the type representation when used as a parameter
     ///By default will assume no name was given
     ///
@@ -336,6 +354,8 @@ pub fn type_to_teal_parts(a: &Type, is_callback: bool) -> Cow<'static, [NamePart
                 }
                 Cow::Owned(name_parts)
             }
+            #[cfg(feature = "mlua_luau")]
+            Type::ReadOnly(x) => type_to_teal_parts_helper(x, is_callback, as_part_of),
             Type::Array(x) => {
                 let mut parts = Vec::with_capacity(3);
                 parts.push(NamePart::symbol("{"));
@@ -494,6 +514,8 @@ pub fn get_generics(to_check: &Type) -> HashSet<&Name> {
             .chain(returns.iter())
             .flat_map(get_generics)
             .collect(),
+        #[cfg(feature = "mlua_luau")]
+        Type::ReadOnly(x) => get_generics(x.as_ref()),
         Type::Array(x) => get_generics(x.as_ref()),
         Type::Single(x) => {
             let mut set: HashSet<_> = x.generics.iter().flat_map(get_generics).collect();
@@ -520,6 +542,8 @@ pub fn get_generic_types(to_check: &Type) -> HashSet<Type> {
             .chain(returns.iter())
             .flat_map(get_generic_types)
             .collect(),
+        #[cfg(feature = "mlua_luau")]
+        Type::ReadOnly(x) => get_generic_types(x.as_ref()),
         Type::Array(x) => get_generic_types(x.as_ref()),
         Type::Single(x) => {
             let mut set = HashSet::new();

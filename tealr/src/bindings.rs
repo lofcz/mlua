@@ -253,7 +253,7 @@ impl<T: ToTypename> Methods<T> {
             let signature = render_type(&method.into_type()).map_err(Error::runtime)?;
             writeln!(
                 out,
-                "    {}: {signature}",
+                "    read {}: {signature}",
                 identifier(&key).map_err(Error::runtime)?
             )
             .unwrap();
@@ -282,13 +282,15 @@ mod tests {
                 this.0 = value.unwrap_or_default();
                 Ok(())
             });
+            methods.add_method("echo", |_, _, values: Vec<u32>| Ok(values));
         });
         let mut methods = Methods::<Counter>::new();
         Counter::describe(&mut methods);
         let body = concat!(
             " with\n",
-            "    value: (self: Counter) -> number\n",
-            "    set: (self: Counter, number?) -> ()\n",
+            "    read value: (self: Counter) -> number\n",
+            "    read set: (self: Counter, number?) -> ()\n",
+            "    read echo: (self: Counter, {read number}) -> {number}\n",
             "end\n"
         );
         assert_eq!(

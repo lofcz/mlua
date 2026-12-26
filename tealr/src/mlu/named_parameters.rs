@@ -46,6 +46,15 @@ macro_rules! mlua_create_named_parameters {
                 )*
                 x
             }
+            fn to_input_params() -> Vec<$crate::FunctionParam> {
+                vec![$(
+                    $crate::FunctionParam {
+                        param_name: Some(stringify!($field_name).into()),
+                        ty: <$field_type_name as $crate::ToTypename>::luau_input()
+                            .unwrap_or_else(<$field_type_name as $crate::ToTypename>::to_typename),
+                    }
+                ),*]
+            }
         }
         impl $crate::mlu::mlua::FromLuaMulti for $type_name {
             fn from_lua_multi(

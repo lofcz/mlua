@@ -80,7 +80,7 @@ fn arrays_and_optional_callbacks_match_luau_values() -> mlua::Result<()> {
     })?;
     assert_eq!(
         bindings.signature(&query).unwrap(),
-        "({vector}, {number}, number, boolean, ((...any) -> ...any)?) -> (number, boolean?)"
+        "({read vector}, {read number}, number, boolean, ((...any) -> ...any)?) -> (number, boolean?)"
     );
     lua.globals().set("query", query)?;
     lua.load(
@@ -119,12 +119,71 @@ fn custom_hashers_and_borrowed_variadics_keep_their_types() -> mlua::Result<()> 
     })?;
     assert_eq!(
         bindings.signature(&collect).unwrap(),
-        "({[string]: boolean}, ...Item) -> {[string]: number}"
+        "({read [string]: boolean}, ...Item) -> {[string]: number}"
     );
     lua.globals().set("collectItems", collect)?;
     lua.globals().set("item", Item(4))?;
     lua.load("assert(collectItems({sum=true}, item, item).sum == 8)")
         .exec()
+}
+
+#[test]
+fn nested_callback_parameters_are_not_arguments_to_the_host() {
+    type Callback = TypedFunction<mlua::Variadic<Vec<u32>>, Vec<u32>>;
+    type Args = (Vec<Callback>, mlua::Variadic<Vec<u32>>);
+    assert_eq!(
+        tealr::luau::render_function::<Args, Callback>().unwrap(),
+        "({read (...{number}) -> {number}}, ...{read number}) -> (...{number}) -> {number}"
+    );
+}
+
+#[test]
+fn named_parameter_metadata_preserves_read_access() -> mlua::Result<()> {
+    tealr::mlua_create_named_parameters!(
+        Search with
+        samples: Vec<u32>,
+        index: usize,
+    );
+    let lua = Lua::new();
+    let bindings = Bindings::new(&lua);
+    let search = bindings.create_function(|_, args: Search| Ok(args.samples[args.index]))?;
+    assert_eq!(
+        bindings.signature(&search).unwrap(),
+        "(samples: {read number}, index: number) -> number"
+    );
+    lua.globals().set("search", search)?;
+    lua.load("assert(search(table.freeze({4, 8}), 1) == 8)").exec()
+}
+
+#[test]
+fn copying_collections_does_not_freeze_borrowed_handles_or_results() -> mlua::Result<()> {
+    use std::collections::BTreeMap;
+    use tealr::bindings::TypedTable;
+
+    type Inputs = BTreeMap<String, [u32; 2]>;
+    type Rows = Vec<TypedTable<Vec<f64>>>;
+    type Args = (Option<Inputs>, Rows, mlua::Variadic<Vec<u32>>);
+    let lua = Lua::new();
+    let bindings = Bindings::new(&lua);
+    let query = bindings.create_function(|_, (points, rows, extra): Args| {
+        rows[0].raw_set(1, extra[0][0])?;
+        Ok(points)
+    })?;
+    assert_eq!(
+        bindings.signature(&query).unwrap(),
+        "({read [string]: {read number}}?, {read {number}}, ...{read number}) -> {[string]: {number}}?"
+    );
+    lua.globals().set("query", query)?;
+    lua.load(
+        r#"
+        local row = {0}
+        local p = table.freeze({xy = table.freeze({3, 5})})
+        local result = query(p, table.freeze({row}), table.freeze({8}))
+        result.xy[1] = 9
+        assert(row[1] == 8 and p.xy[1] == 3 and result.xy[1] == 9)
+    "#,
+    )
+    .exec()
 }
 
 #[test]

@@ -15,6 +15,10 @@ impl<T: ToTypename> ToTypename for mlua::Variadic<T> {
     fn to_typename() -> crate::Type {
         crate::Type::Variadic(Box::new(T::to_typename()))
     }
+    #[cfg(feature = "mlua_luau")]
+    fn luau_input() -> Option<crate::Type> {
+        Some(crate::Type::Variadic(Box::new(T::luau_input()?)))
+    }
     fn to_function_param() -> Vec<crate::FunctionParam> {
         vec![crate::FunctionParam {
             param_name: Some(crate::Name::from("...")),

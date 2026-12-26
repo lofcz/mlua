@@ -42,7 +42,7 @@ impl ExportedFunction {
         is_meta_method: bool,
         extra_self: Option<Type>,
     ) -> Self {
-        let params = A::get_types_as_params();
+        let params = A::get_input_params();
         let params = if let Some(extra_self) = extra_self {
             let mut new_params = Vec::with_capacity(params.len() + 1);
             new_params.push(FunctionParam {

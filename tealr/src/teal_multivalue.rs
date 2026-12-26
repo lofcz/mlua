@@ -39,6 +39,12 @@ pub trait TealMultiValue {
     }
     ///Gets the type representations as used for function parameters
     fn get_types_as_params() -> Vec<crate::FunctionParam>;
+
+    /// Parameters received by an mlua callback. Preserve names and packs
+    /// unless the Rust conversion accepts a different Luau input shape.
+    fn get_input_params() -> Vec<crate::FunctionParam> {
+        Self::get_types_as_params()
+    }
 }
 
 macro_rules! impl_teal_multi_value {
@@ -60,7 +66,11 @@ macro_rules! impl_teal_multi_value {
                 let mut params = Vec::new();
                 $(params.extend($names::to_function_param(),);)*
                 params
-
+            }
+            fn get_input_params() -> Vec<crate::FunctionParam> {
+                let mut params = Vec::new();
+                $(params.extend($names::to_input_params());)*
+                params
             }
         }
     );
@@ -74,6 +84,10 @@ where
     #[allow(non_snake_case)]
     fn get_types_as_params() -> Vec<crate::FunctionParam> {
         A::to_function_param()
+    }
+
+    fn get_input_params() -> Vec<crate::FunctionParam> {
+        A::to_input_params()
     }
 }
 
