@@ -30,7 +30,7 @@ pub fn render_type(ty: &Type) -> Result<String, String> {
     render(ty, &[])
 }
 
-fn identifier(name: &str) -> Result<&str, String> {
+pub(crate) fn identifier(name: &str) -> Result<&str, String> {
     if name.is_empty()
         || name.as_bytes()[0].is_ascii_digit()
         || !name.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_')

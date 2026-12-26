@@ -1,9 +1,10 @@
 //! Collect signatures while installing an ordinary mlua module in a tooling VM.
 //! Use a type alias to `mlua::Lua` instead in builds that don't need metadata.
 
-use crate::{luau::render_function, TealMultiValue};
+use crate::luau::{identifier, render_function, render_type};
+use crate::{ExportedFunction, TealMultiValue, ToTypename};
 use mlua::{Error, FromLuaMulti, Function, IntoLuaMulti, Lua, MaybeSend, Result};
-use std::{cell::RefCell, ops::Deref};
+use std::{cell::RefCell, fmt::Write, marker::PhantomData, ops::Deref};
 
 /// A short-lived view of a VM for a single registration pass.
 /// The functions themselves are unwrapped mlua callbacks.
@@ -66,9 +67,127 @@ impl<'a> Bindings<'a> {
     }
 }
 
+/// Collect a userdata API in a tooling pass. The callbacks have the same bounds
+/// as mlua's registration methods, plus type metadata. No callback is retained.
+pub struct Methods<T: ToTypename> {
+    methods: Vec<ExportedFunction>,
+    marker: PhantomData<fn() -> T>,
+}
+
+impl<T: ToTypename> Default for Methods<T> {
+    fn default() -> Self {
+        Self {
+            methods: Vec::new(),
+            marker: PhantomData,
+        }
+    }
+}
+
+impl<T: ToTypename> Methods<T> {
+    /// Begin collecting methods for a named userdata type.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    fn record<A: TealMultiValue, R: TealMultiValue>(&mut self, name: String) {
+        self.methods.push(ExportedFunction::new::<A, R, _>(
+            name,
+            false,
+            Some(T::to_typename()),
+        ));
+    }
+
+    /// Infer the argument and result types of a shared method.
+    pub fn add_method<M, A, R>(&mut self, name: impl Into<String>, _method: M)
+    where
+        M: Fn(&Lua, &T, A) -> Result<R> + MaybeSend + 'static,
+        A: FromLuaMulti + TealMultiValue,
+        R: IntoLuaMulti + TealMultiValue,
+    {
+        self.record::<A, R>(name.into());
+    }
+
+    /// Infer the argument and result types of a mutable method.
+    pub fn add_method_mut<M, A, R>(&mut self, name: impl Into<String>, _method: M)
+    where
+        M: FnMut(&Lua, &mut T, A) -> Result<R> + MaybeSend + 'static,
+        A: FromLuaMulti + TealMultiValue,
+        R: IntoLuaMulti + TealMultiValue,
+    {
+        self.record::<A, R>(name.into());
+    }
+
+    /// Emit a standalone Luau extern type.
+    pub fn declaration(&self) -> Result<String> {
+        self.render(None)
+    }
+
+    /// Emit a Luau extern type inheriting from an existing extern type.
+    pub fn declaration_extending(&self, parent: &str) -> Result<String> {
+        self.render(Some(parent))
+    }
+
+    fn render(&self, parent: Option<&str>) -> Result<String> {
+        let name = render_type(&T::to_typename()).map_err(Error::runtime)?;
+        let mut out = format!(
+            "declare extern type {}",
+            identifier(&name).map_err(Error::runtime)?
+        );
+        if let Some(parent) = parent {
+            write!(out, " extends {}", identifier(parent).map_err(Error::runtime)?).unwrap();
+        }
+        out.push_str(" with\n");
+        for method in &self.methods {
+            let key = method.name.to_string();
+            let signature = render_type(&method.into_type()).map_err(Error::runtime)?;
+            writeln!(
+                out,
+                "    {}: {signature}",
+                identifier(&key).map_err(Error::runtime)?
+            )
+            .unwrap();
+        }
+        out.push_str("end\n");
+        Ok(out)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn userdata_signatures_include_receiver_without_running_methods() -> Result<()> {
+        struct Counter(u32);
+        impl ToTypename for Counter {
+            fn to_typename() -> crate::Type {
+                crate::Type::new_single("Counter", crate::KindOfType::External)
+            }
+        }
+
+        let mut methods = Methods::<Counter>::new();
+        methods.add_method("value", |_, this, ()| Ok(this.0));
+        methods.add_method_mut("set", |_, this, value: Option<u32>| {
+            this.0 = value.unwrap_or_default();
+            Ok(())
+        });
+        let body = concat!(
+            " with\n",
+            "    value: (self: Counter) -> number\n",
+            "    set: (self: Counter, number?) -> ()\n",
+            "end\n"
+        );
+        assert_eq!(
+            methods.declaration()?,
+            format!("declare extern type Counter{body}")
+        );
+        assert_eq!(
+            methods.declaration_extending("userdata")?,
+            format!("declare extern type Counter extends userdata{body}")
+        );
+        assert!(methods.declaration_extending("bad name").is_err());
+        Ok(())
+    }
 
     #[test]
     fn callbacks_outlive_registration() -> Result<()> {
