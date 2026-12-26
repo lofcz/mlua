@@ -8,3 +8,14 @@ comes from the crates.io release with SHA-256
 Use the type descriptions in a generator or test to keep metadata out of the
 game loop. Enable `mlua_luau` to describe native bindings using this workspace's
 Luau VM. Teal compiler downloads and procedural macros are disabled by default.
+
+Use the same path or Git revision for both crates. In a tool build, pass
+`&tealr::bindings::Bindings::new(&lua)` to the installer in place of `&lua`.
+Keep that binding alive to call `signature(&function)` on its exports.
+`create_function` and `create_function_mut` infer the argument and return
+packs from the Rust callback. In the game build, use `mlua::Lua` directly.
+
+For userdata, share the registration body with `tealr::declare_userdata!`.
+Call `DeclareUserData::declaration()` for each type after declaring the base
+with `declare extern type userdata with end`. The output is a Luau definition
+file for static analysis. The game loads ordinary `.luau` source.

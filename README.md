@@ -36,6 +36,7 @@ everything else, and for issues that are not about the points below, please turn
 
 | Change | From |
 |---|---|
+| [tealr](tealr/README.md) infers Luau declarations from registered functions and userdata methods in a tooling build | [Lenscas/tealr](https://github.com/lenscas/tealr) 0.11.0 |
 | Luau 0.751 instead of 0.748. Its sources lie in `luau-src/`, the crate [luau0-src](https://github.com/mlua-rs/luau-src-rs) by Aleksandr Orlenko, under its own MIT licence | here |
 | `Thread::close`: a coroutine that is over for good | [#517](https://github.com/mlua-rs/mlua/pull/517), rebased |
 | `loadstring` returns `nil` and the message of a syntax error | [#768](https://github.com/mlua-rs/mlua/pull/768) |
