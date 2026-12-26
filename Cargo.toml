@@ -21,6 +21,7 @@ rustdoc-args = ["--cfg", "docsrs"]
 
 [workspace]
 members = [
+    "tealr",
     "mlua_derive",
     "mlua-sys",
     "luau-src",
