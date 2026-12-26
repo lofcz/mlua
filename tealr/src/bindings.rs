@@ -3,8 +3,65 @@
 
 use crate::luau::{identifier, render_function, render_type};
 use crate::{ExportedFunction, TealMultiValue, ToTypename};
-use mlua::{Error, FromLuaMulti, Function, IntoLuaMulti, Lua, MaybeSend, Result};
+use mlua::{
+    Error, FromLua, FromLuaMulti, Function, IntoLua, IntoLuaMulti, Lua, MaybeSend, Result, Table, Value,
+};
 use std::{cell::RefCell, fmt::Write, marker::PhantomData, ops::Deref};
+
+/// An mlua table with a declared script-side shape.
+///
+/// Use this for an existing table whose fields are read or written in place.
+/// `Shape` supplies the type to the declaration writer. Conversion only checks
+/// that the input is a table, exactly like [Table]. It never walks the fields,
+/// creates a proxy, or deserializes a Rust collection.
+#[repr(transparent)]
+pub struct TypedTable<Shape>(Table, PhantomData<fn() -> Shape>);
+
+impl<Shape: ToTypename> ToTypename for TypedTable<Shape> {
+    fn to_typename() -> crate::Type {
+        Shape::to_typename()
+    }
+}
+
+impl<Shape> From<Table> for TypedTable<Shape> {
+    fn from(table: Table) -> Self {
+        Self(table, PhantomData)
+    }
+}
+
+impl<Shape> From<TypedTable<Shape>> for Table {
+    fn from(table: TypedTable<Shape>) -> Self {
+        table.0
+    }
+}
+
+impl<Shape> Clone for TypedTable<Shape> {
+    fn clone(&self) -> Self {
+        Self::from(self.0.clone())
+    }
+}
+
+impl<Shape> Deref for TypedTable<Shape> {
+    type Target = Table;
+
+    fn deref(&self) -> &Table {
+        &self.0
+    }
+}
+
+impl<Shape> FromLua for TypedTable<Shape> {
+    #[inline]
+    fn from_lua(value: Value, lua: &Lua) -> Result<Self> {
+        Table::from_lua(value, lua).map(Self::from)
+    }
+}
+
+impl<Shape> IntoLua for TypedTable<Shape> {
+    #[inline]
+    fn into_lua(self, lua: &Lua) -> Result<Value> {
+        self.0.into_lua(lua)
+    }
+}
 
 /// A short-lived view of a VM for a single registration pass.
 /// The functions themselves are unwrapped mlua callbacks.

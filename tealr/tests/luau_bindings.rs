@@ -6,6 +6,44 @@ use mlua::{AnyUserData, Buffer, Function, Lua, MultiValue, Value, Vector};
 use tealr::{bindings::Bindings, mlu::TypedFunction, KindOfType, ToTypename, Type};
 
 #[test]
+fn shaped_tables_keep_identity_and_follow_mlua_conversions() -> mlua::Result<()> {
+    use tealr::bindings::TypedTable;
+
+    struct Settings;
+    impl ToTypename for Settings {
+        fn to_typename() -> Type {
+            Type::new_single("Settings", KindOfType::External)
+        }
+    }
+    type Config = TypedTable<Settings>;
+    type Samples = TypedTable<Vec<f64>>;
+    assert_eq!(size_of::<Config>(), size_of::<mlua::Table>());
+    let lua = Lua::new();
+    let bindings = Bindings::new(&lua);
+    let update = bindings.create_function(|_, (config, samples): (Config, Option<Samples>)| {
+        if let Some(samples) = samples {
+            config.raw_set("value", samples.raw_get::<f64>(1)?)?;
+        }
+        Ok(config)
+    })?;
+    assert_eq!(
+        bindings.signature(&update).unwrap(),
+        "(Settings, {number}?) -> Settings"
+    );
+    lua.globals().set("update", update)?;
+    lua.load(
+        r#"
+        local t = {}
+        assert(rawequal(t, update(t, {42})) and t.value == 42)
+        assert(rawequal(t, update(t)))
+        assert(not pcall(update, 42))
+        assert(not pcall(update, t, false))
+    "#,
+    )
+    .exec()
+}
+
+#[test]
 fn arrays_and_optional_callbacks_match_luau_values() -> mlua::Result<()> {
     type Args = (Vec<Vector>, Vec<f64>, u8, bool, Option<Function>);
     let lua = Lua::new();
