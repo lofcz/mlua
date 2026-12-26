@@ -19,3 +19,16 @@ For userdata, share the registration body with `tealr::declare_userdata!`.
 Call `DeclareUserData::declaration()` for each type after declaring the base
 with `declare extern type userdata with end`. The output is a Luau definition
 file for static analysis. The game loads ordinary `.luau` source.
+
+Enable `luau_records` in the tool build to derive `tealr::LuauRecord` on
+concrete structs with named fields. Register each nested record with
+`TypeWalker::process_type`. Use `tealr::luau::render_readonly_declarations`
+for catalog records or `render_declarations` for editable records.
+`TypedTable<MyRecord>` gives callbacks the same type while preserving the
+identity of the original mlua table.
+
+The derive recognizes serde field names, defaults, skipped fields and
+`skip_serializing_if`. Use `#[luau(name = "Room")]` to choose a public name.
+Field overrides include `#[luau(as_type = "Vec<u8>")]`, `#[luau(optional)]`
+and `#[luau(skip)]`. The derive reports unsupported serde representations
+at compile time. See `tests/luau_records.rs` for a complete example.

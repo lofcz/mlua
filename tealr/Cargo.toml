@@ -29,6 +29,7 @@ mlua_lua54 = ["mlua/lua54"]
 mlua_luajit = ["mlua/luajit"]
 mlua_luajit52 = ["mlua/luajit52"]
 mlua_luau = ["mlua/luau"]
+luau_records = ["mlua_luau", "mlua_derive/luau-records"]
 mlua_macros = ["mlua/macros"]
 mlua_module = ["mlua/module"]
 mlua_send = ["mlua/send"]
@@ -44,6 +45,7 @@ self_to_lua = ["derive"]
 [dependencies]
 bstr = { version = "1.12.1", default-features = false, features = ["std"] }
 mlua = { path = "..", optional = true, default-features = false }
+mlua_derive = { path = "../mlua_derive", optional = true }
 serde = { version = "1.0.228", features = ["derive"] }
 serde_json = "1.0.149"
 tealr_derive = { version = "0.11.0", optional = true }

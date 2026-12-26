@@ -2,6 +2,19 @@ use proc_macro::TokenStream;
 
 mod module;
 
+#[cfg(feature = "luau-records")]
+mod luau_record;
+
+/// Describe a named Rust struct to tealr without adding a Lua conversion.
+#[cfg(feature = "luau-records")]
+#[proc_macro_derive(LuauRecord, attributes(luau, serde))]
+pub fn luau_record(input: TokenStream) -> TokenStream {
+    let input = syn::parse_macro_input!(input as syn::DeriveInput);
+    luau_record::expand(input)
+        .unwrap_or_else(syn::Error::into_compile_error)
+        .into()
+}
+
 #[cfg(feature = "macros")]
 use crate::chunk::Chunk;
 

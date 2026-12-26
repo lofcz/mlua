@@ -12,6 +12,26 @@ use std::collections::BTreeMap;
 
 use crate::{FunctionRepresentation, KindOfType, TealMultiValue, Type, TypeGenerator, TypeWalker};
 
+/// A field ignored during deserialization still occupies a slot in the Lua table.
+impl crate::ToTypename for serde::de::IgnoredAny {
+    fn to_typename() -> Type {
+        Type::new_single("unknown", KindOfType::Builtin)
+    }
+}
+
+/// Used by LuauRecord. A defaulted Option field remains nullable just once.
+#[doc(hidden)]
+pub fn field<T: crate::ToTypename>(name: &'static str, optional: bool) -> crate::Field {
+    let mut field = crate::Field::new::<T>(name);
+    if optional {
+        let nil = Type::new_single("nil", KindOfType::Builtin);
+        if !matches!(&field.ty, Type::Or(types) if types.contains(&nil)) {
+            field.ty = Type::Or(vec![field.ty, nil]);
+        }
+    }
+    field
+}
+
 /// Render the signature of a Rust binding, including multi-value arguments and results.
 ///
 /// ```
@@ -210,6 +230,16 @@ fn property(name: &[u8]) -> String {
 /// Generate a definition file for Luau's analyzer. Records expose their structural
 /// public API. Teal macros and metatable operators are not ordinary properties.
 pub fn render_declarations(walker: &TypeWalker) -> Result<String, String> {
+    declarations(walker, "")
+}
+
+/// Declare records borrowed from a catalog. A consumer can supply a richer
+/// record without granting the reader permission to replace any field.
+pub fn render_readonly_declarations(walker: &TypeWalker) -> Result<String, String> {
+    declarations(walker, "read ")
+}
+
+fn declarations(walker: &TypeWalker, access: &str) -> Result<String, String> {
     use std::fmt::Write;
     let mut out = String::new();
     for definition in &walker.given_types {
@@ -259,7 +289,7 @@ pub fn render_declarations(walker: &TypeWalker) -> Result<String, String> {
                     }
                 }
                 for (key, value) in fields {
-                    writeln!(out, "    {key}: {value},").unwrap();
+                    writeln!(out, "    {access}{key}: {value},").unwrap();
                 }
                 out.push_str("}\n");
             }
