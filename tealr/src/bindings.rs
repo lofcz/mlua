@@ -67,6 +67,54 @@ impl<'a> Bindings<'a> {
     }
 }
 
+/// Luau metadata for an opaque or method-bearing userdata type.
+pub trait DeclareUserData: ToTypename + Sized {
+    /// Register the same methods as the runtime.
+    fn describe(methods: &mut Methods<Self>);
+
+    /// Emit an extern type derived from the host's opaque `userdata` type.
+    fn declaration() -> Result<String> {
+        let mut methods = Methods::new();
+        Self::describe(&mut methods);
+        methods.declaration_extending("userdata")
+    }
+}
+
+/// Implement [ToTypename] and [DeclareUserData] for an existing mlua binding.
+/// Share the method body with runtime registration. Omit it for an opaque type.
+///
+/// ```
+/// use tealr::bindings::DeclareUserData;
+/// struct Counter(u32);
+/// macro_rules! register {
+///     (|$m:ident| $body:block) => {
+///         impl mlua::UserData for Counter {
+///             fn add_methods<M: mlua::UserDataMethods<Self>>($m: &mut M) $body
+///         }
+///         tealr::declare_userdata!(Counter, "Counter", |$m| $body);
+///     };
+/// }
+/// register!(|methods| { methods.add_method("value", |_, this, ()| Ok(this.0)); });
+/// assert!(Counter::declaration()?.contains("value: (self: Counter) -> number"));
+/// # mlua::Result::Ok(())
+/// ```
+#[macro_export]
+macro_rules! declare_userdata {
+    ($ty:ty, $name:expr $(,)?) => {
+        $crate::declare_userdata!($ty, $name, |_methods| {});
+    };
+    ($ty:ty, $name:expr, |$methods:ident| $body:block $(,)?) => {
+        impl $crate::ToTypename for $ty {
+            fn to_typename() -> $crate::Type {
+                $crate::Type::new_single($name, $crate::KindOfType::External)
+            }
+        }
+        impl $crate::bindings::DeclareUserData for $ty {
+            fn describe($methods: &mut $crate::bindings::Methods<Self>) $body
+        }
+    };
+}
+
 /// Collect a userdata API in a tooling pass. The callbacks have the same bounds
 /// as mlua's registration methods, plus type metadata. No callback is retained.
 pub struct Methods<T: ToTypename> {
@@ -158,19 +206,22 @@ mod tests {
 
     #[test]
     fn userdata_signatures_include_receiver_without_running_methods() -> Result<()> {
+        struct Handle;
+        crate::declare_userdata!(Handle, concat!("Native", "Handle"));
+        assert_eq!(
+            <Handle as DeclareUserData>::declaration()?,
+            "declare extern type NativeHandle extends userdata with\nend\n"
+        );
         struct Counter(u32);
-        impl ToTypename for Counter {
-            fn to_typename() -> crate::Type {
-                crate::Type::new_single("Counter", crate::KindOfType::External)
-            }
-        }
-
-        let mut methods = Methods::<Counter>::new();
-        methods.add_method("value", |_, this, ()| Ok(this.0));
-        methods.add_method_mut("set", |_, this, value: Option<u32>| {
-            this.0 = value.unwrap_or_default();
-            Ok(())
+        crate::declare_userdata!(Counter, "Counter", |methods| {
+            methods.add_method("value", |_, this, ()| Ok(this.0));
+            methods.add_method_mut("set", |_, this, value: Option<u32>| {
+                this.0 = value.unwrap_or_default();
+                Ok(())
+            });
         });
+        let mut methods = Methods::<Counter>::new();
+        Counter::describe(&mut methods);
         let body = concat!(
             " with\n",
             "    value: (self: Counter) -> number\n",
@@ -182,7 +233,7 @@ mod tests {
             format!("declare extern type Counter{body}")
         );
         assert_eq!(
-            methods.declaration_extending("userdata")?,
+            <Counter as DeclareUserData>::declaration()?,
             format!("declare extern type Counter extends userdata{body}")
         );
         assert!(methods.declaration_extending("bad name").is_err());
