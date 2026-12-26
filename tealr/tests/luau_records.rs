@@ -48,3 +48,30 @@ fn declarations_and_callback_share_the_import_type() {
         "(Room) -> Point?"
     );
 }
+
+#[test]
+fn field_names_and_optional_values_follow_serialized_output() {
+    #[derive(serde::Serialize, Default, LuauRecord)]
+    #[serde(rename_all = "camelCase", default)]
+    #[luau(output)]
+    struct Progress {
+        #[serde(default)]
+        first_time_gold_received: bool,
+        #[serde(rename = "classXP")]
+        class_xp: u32,
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        new_items: Vec<u32>,
+        last_shop: Option<String>,
+    }
+
+    let value = serde_json::to_value(Progress::default()).unwrap();
+    assert_eq!(
+        value,
+        serde_json::json!({"firstTimeGoldReceived":false, "classXP":0, "lastShop":null})
+    );
+    let types = TypeWalker::new().process_type::<Progress>();
+    assert_eq!(
+        luau::render_declarations(&types).unwrap(),
+        "export type Progress = {\n    classXP: number,\n    firstTimeGoldReceived: boolean,\n    lastShop: string?,\n    newItems: {number}?,\n}\n"
+    );
+}

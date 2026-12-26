@@ -6,6 +6,9 @@ mod module;
 mod luau_record;
 
 /// Describe a named Rust struct to tealr without adding a Lua conversion.
+/// By default, fields with serde defaults may be absent from the input.
+/// Use `#[luau(output)]` on a struct for values written by Rust. Only
+/// optional fields and conditionally serialized fields may then be absent.
 #[cfg(feature = "luau-records")]
 #[proc_macro_derive(LuauRecord, attributes(luau, serde))]
 pub fn luau_record(input: TokenStream) -> TokenStream {

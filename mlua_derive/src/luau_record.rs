@@ -9,9 +9,43 @@ use syn::{
 #[derive(Default)]
 struct Options {
     name: Option<String>,
+    rename_all: Option<LitStr>,
     optional: bool,
+    defaulted: bool,
+    output: bool,
     skip: bool,
     as_type: Option<Type>,
+}
+
+// Serde field names start in snake_case. A field-level name always wins.
+fn field_name(rule: Option<&LitStr>, name: String) -> Result<String> {
+    let Some(rule) = rule else { return Ok(name) };
+    let case = rule.value();
+    Ok(match case.as_str() {
+        "lowercase" | "snake_case" => name,
+        "UPPERCASE" | "SCREAMING_SNAKE_CASE" => name.to_ascii_uppercase(),
+        "kebab-case" => name.replace('_', "-"),
+        "SCREAMING-KEBAB-CASE" => name.replace('_', "-").to_ascii_uppercase(),
+        "PascalCase" | "camelCase" => {
+            let mut out = String::new();
+            let mut upper = true;
+            for c in name.chars() {
+                if c == '_' {
+                    upper = true;
+                    continue;
+                }
+                out.push(if upper { c.to_ascii_uppercase() } else { c });
+                upper = false;
+            }
+            if case == "camelCase" {
+                if let Some(first) = out.get_mut(..1) {
+                    first.make_ascii_lowercase();
+                }
+            }
+            out
+        }
+        _ => return Err(Error::new_spanned(rule, "unknown serde field convention")),
+    })
 }
 
 fn literal(meta: &Meta) -> Result<LitStr> {
@@ -34,8 +68,13 @@ fn options(attrs: &[Attribute], container: bool) -> Result<Options> {
                 result.name = Some(literal(&item)?.value());
             } else if serde && key.is_ident("rename") {
                 result.name.get_or_insert(literal(&item)?.value());
-            } else if serde && key.is_ident("default")
-                || !container && serde && key.is_ident("skip_serializing_if")
+            } else if container && serde && key.is_ident("rename_all") {
+                result.rename_all = Some(literal(&item)?);
+            } else if container && !serde && key.is_ident("output") {
+                result.output = true;
+            } else if serde && key.is_ident("default") {
+                result.defaulted = true;
+            } else if !container && serde && key.is_ident("skip_serializing_if")
                 || !serde && key.is_ident("optional")
             {
                 result.optional = true;
@@ -77,12 +116,18 @@ pub(super) fn expand(input: DeriveInput) -> Result<TokenStream> {
             continue;
         }
         let key = field.ident.unwrap();
-        let label = settings.name.unwrap_or_else(|| key.unraw().to_string());
+        let label = match settings.name {
+            Some(label) => label,
+            None => field_name(record.rename_all.as_ref(), key.unraw().to_string())?,
+        };
         if !names.insert(label.clone()) {
             return Err(Error::new_spanned(key, "duplicate Luau field name"));
         }
         let ty = settings.as_type.unwrap_or(field.ty);
-        let optional = record.optional || settings.optional;
+        // Serde defaults admit missing input. They do not suppress output.
+        let optional = record.optional
+            || settings.optional
+            || (!record.output && (record.defaulted || settings.defaulted));
         members.push(quote! {
             record.fields.push(::tealr::luau::field::<#ty>(#label, #optional));
         });
