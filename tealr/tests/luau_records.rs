@@ -83,6 +83,28 @@ fn declarations_and_callback_share_the_import_type() {
 }
 
 #[test]
+fn conditional_output_does_not_make_input_optional() {
+    #[derive(serde::Serialize, Deserialize, LuauRecord)]
+    struct Loadout {
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        gear: Vec<u32>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        runes: Vec<u32>,
+    }
+
+    let data: Loadout = serde_json::from_str(r#"{"gear":[]}"#).unwrap();
+    let saved = serde_json::to_value(data).unwrap();
+    assert_eq!(saved, serde_json::json!({}));
+    assert!(serde_json::from_value::<Loadout>(saved).is_err());
+
+    let types = TypeWalker::new().process_type::<Loadout>();
+    assert_eq!(
+        luau::render_declarations(&types).unwrap(),
+        "export type Loadout = {\n    gear: {number},\n    runes: {number}?,\n}\n"
+    );
+}
+
+#[test]
 fn field_names_and_optional_values_follow_serialized_output() {
     #[derive(serde::Serialize, Default, LuauRecord)]
     #[serde(rename_all = "camelCase", default)]

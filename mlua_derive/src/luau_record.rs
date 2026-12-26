@@ -12,6 +12,7 @@ struct Options {
     rename_all: Option<LitStr>,
     optional: bool,
     defaulted: bool,
+    skip_serializing_if: bool,
     output: bool,
     skip: bool,
     as_type: Option<Type>,
@@ -107,9 +108,9 @@ fn options(attrs: &[Attribute], container: bool) -> Result<Options> {
                 result.output = true;
             } else if serde && key.is_ident("default") {
                 result.defaulted = true;
-            } else if !container && serde && key.is_ident("skip_serializing_if")
-                || !serde && key.is_ident("optional")
-            {
+            } else if !container && serde && key.is_ident("skip_serializing_if") {
+                result.skip_serializing_if = true;
+            } else if !serde && key.is_ident("optional") {
                 result.optional = true;
             } else if !container && key.is_ident("skip") {
                 result.skip = true;
@@ -157,10 +158,14 @@ pub(super) fn expand(input: DeriveInput) -> Result<TokenStream> {
             return Err(Error::new_spanned(key, "duplicate Luau field name"));
         }
         let ty = settings.as_type.unwrap_or(field.ty);
-        // Serde defaults admit missing input. They do not suppress output.
+        // Defaults admit missing input. Conditional serialization only affects output.
         let optional = record.optional
             || settings.optional
-            || (!record.output && (record.defaulted || settings.defaulted));
+            || if record.output {
+                settings.skip_serializing_if
+            } else {
+                record.defaulted || settings.defaulted
+            };
         members.push(quote! {
             record.fields.push(::tealr::luau::field::<#ty>(#label, #optional));
         });
@@ -198,7 +203,11 @@ pub(super) fn expand_enum(input: DeriveInput) -> Result<TokenStream> {
         if !matches!(variant.fields, Fields::Unit) {
             return Err(Error::new_spanned(variant.fields, "LuauEnum needs unit variants"));
         }
-        if settings.as_type.is_some() || settings.optional || settings.defaulted {
+        if settings.as_type.is_some()
+            || settings.optional
+            || settings.defaulted
+            || settings.skip_serializing_if
+        {
             return Err(Error::new_spanned(variant.ident, "expected a string variant"));
         }
         let label = match settings.name {
