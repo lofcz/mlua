@@ -3,7 +3,66 @@
 use std::mem::size_of;
 
 use mlua::{AnyUserData, Buffer, Function, Lua, MultiValue, Value, Vector};
-use tealr::{mlu::TypedFunction, KindOfType, ToTypename, Type};
+use tealr::{bindings::Bindings, mlu::TypedFunction, KindOfType, ToTypename, Type};
+
+#[test]
+fn arrays_and_optional_callbacks_match_luau_values() -> mlua::Result<()> {
+    type Args = (Vec<Vector>, Vec<f64>, u8, bool, Option<Function>);
+    let lua = Lua::new();
+    let bindings = Bindings::new(&lua);
+    let query = bindings.create_function(|_, (points, offsets, index, enabled, callback): Args| {
+        let value = f64::from(points[0].x()) + offsets[usize::from(index)];
+        let seen = callback.map(|f| f.call::<bool>((enabled, value))).transpose()?;
+        Ok((value, seen))
+    })?;
+    assert_eq!(
+        bindings.signature(&query).unwrap(),
+        "({vector}, {number}, number, boolean, ((...any) -> ...any)?) -> (number, boolean?)"
+    );
+    lua.globals().set("query", query)?;
+    lua.load(
+        r#"
+        local points = {vector.create(2, 0, 0)}
+        local value, seen = query(points, {4, 8}, 1, true)
+        assert(value == 10 and seen == nil)
+        local _, result = query(points, {4}, 0, false, function(on, x) return on or x ~= 6 end)
+        assert(result == false)
+        assert(not pcall(query, points, {4}, 0.5, true))
+        assert(not pcall(query, points, {4}, 256, true))
+    "#,
+    )
+    .exec()
+}
+
+#[test]
+fn custom_hashers_and_borrowed_variadics_keep_their_types() -> mlua::Result<()> {
+    use std::collections::{BTreeMap, HashMap};
+    use std::hash::{BuildHasherDefault, DefaultHasher};
+
+    struct Item(u32);
+    impl mlua::UserData for Item {}
+    tealr::declare_userdata!(Item, "Item");
+
+    type Flags = HashMap<String, bool, BuildHasherDefault<DefaultHasher>>;
+    type Items = mlua::Variadic<mlua::UserDataRef<Item>>;
+    let lua = Lua::new();
+    let bindings = Bindings::new(&lua);
+    let collect = bindings.create_function(|_, (flags, items): (Flags, Items)| {
+        let mut totals = BTreeMap::new();
+        if flags.get("sum") == Some(&true) {
+            totals.insert("sum", items.iter().map(|item| item.0).sum::<u32>());
+        }
+        Ok(totals)
+    })?;
+    assert_eq!(
+        bindings.signature(&collect).unwrap(),
+        "({[string]: boolean}, ...Item) -> {[string]: number}"
+    );
+    lua.globals().set("collectItems", collect)?;
+    lua.globals().set("item", Item(4))?;
+    lua.load("assert(collectItems({sum=true}, item, item).sum == 8)")
+        .exec()
+}
 
 #[test]
 fn callback_uses_original_luau_function_and_preserves_nil() -> mlua::Result<()> {

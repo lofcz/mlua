@@ -272,7 +272,7 @@ impl<T: ToTypename> ToTypename for Option<T> {
     }
 }
 
-impl<K: ToTypename, V: ToTypename> ToTypename for HashMap<K, V> {
+impl<K: ToTypename, V: ToTypename, S> ToTypename for HashMap<K, V, S> {
     fn to_typename() -> Type {
         Type::Map(crate::MapRepresentation {
             key: K::to_typename().into(),

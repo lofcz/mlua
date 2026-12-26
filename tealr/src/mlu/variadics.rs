@@ -1,5 +1,3 @@
-use mlua::IntoLua;
-
 use crate::ToTypename;
 
 // Untyped mlua multi-values are a pack of arbitrary values, including an empty pack.
@@ -13,7 +11,7 @@ impl ToTypename for mlua::MultiValue {
     }
 }
 
-impl<T: IntoLua + ToTypename> ToTypename for mlua::Variadic<T> {
+impl<T: ToTypename> ToTypename for mlua::Variadic<T> {
     fn to_typename() -> crate::Type {
         crate::Type::Variadic(Box::new(T::to_typename()))
     }
