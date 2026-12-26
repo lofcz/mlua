@@ -38,6 +38,9 @@ fn main() -> mlua::Result<()> {
 
 mlua copies owned vectors, arrays and maps from the input, so their indexers
 can be read-only. Returning the vector creates a writable table.
+With `mlua_luau`, `TypeWalker` JSON can wrap collection inputs in `ReadOnly`,
+which older readers may reject even though the Teal type spelling is unchanged.
+
 `TypedTable<Shape>` is an alias for `TypedValue<mlua::Table, Shape>`.
 Dereferencing the wrapper borrows the original handle, so writing to
 `counts` updates the caller's table. `Shape` supplies metadata only.

@@ -446,6 +446,30 @@ mod tests {
 
     #[cfg(feature = "mlua_luau")]
     #[test]
+    fn walker_json_preserves_read_access_and_teal_spelling() {
+        type Groups = BTreeMap<String, Vec<u32>>;
+        let mut walker = TypeWalker::new();
+        walker.global_instances_off.push(GlobalInstance {
+            name: "count".into(),
+            ty: ExportedFunction::new::<Groups, u32, _>("count", false, None).into_type(),
+            doc: String::new(),
+        });
+        let json = walker.to_json().unwrap();
+        assert!(json.contains(r#""ReadOnly""#));
+        let restored: TypeWalker = serde_json::from_str(&json).unwrap();
+        let Type::Function(count) = &restored.global_instances_off[0].ty else {
+            panic!("expected count to remain a function");
+        };
+        let input = &count.params[0].ty;
+        assert_eq!(render_type(input).unwrap(), "{read [string]: {read number}}");
+        assert_eq!(
+            crate::type_to_string(input, false),
+            crate::type_to_string(&Groups::to_typename(), false)
+        );
+    }
+
+    #[cfg(feature = "mlua_luau")]
+    #[test]
     fn single_read_map_shares_the_record_with_named_fields() {
         let mut walker = TypeWalker::new();
         let mut actor = RecordGenerator::new::<Actor>(false);
