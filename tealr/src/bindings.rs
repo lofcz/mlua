@@ -8,55 +8,61 @@ use mlua::{
 };
 use std::{cell::RefCell, fmt::Write, marker::PhantomData, ops::Deref};
 
+/// A value with a declared script-side shape, e.g. a particular kind of
+/// `AnyUserData`. Conversion is delegated to the original mlua type. The shape
+/// is metadata and adds no validation, allocation or storage at runtime.
+#[repr(transparent)]
+pub struct TypedValue<T, Shape>(T, PhantomData<fn() -> Shape>);
+
 /// An mlua table with a declared script-side shape.
 ///
 /// Use this for an existing table whose fields are read or written in place.
 /// `Shape` supplies the type to the declaration writer. Conversion only checks
 /// that the input is a table, exactly like [Table]. It never walks the fields,
 /// creates a proxy, or deserializes a Rust collection.
-#[repr(transparent)]
-pub struct TypedTable<Shape>(Table, PhantomData<fn() -> Shape>);
+pub type TypedTable<Shape> = TypedValue<Table, Shape>;
 
-impl<Shape: ToTypename> ToTypename for TypedTable<Shape> {
+impl<T, Shape: ToTypename> ToTypename for TypedValue<T, Shape> {
     fn to_typename() -> crate::Type {
         Shape::to_typename()
     }
 }
 
-impl<Shape> From<Table> for TypedTable<Shape> {
-    fn from(table: Table) -> Self {
-        Self(table, PhantomData)
+impl<T, Shape> From<T> for TypedValue<T, Shape> {
+    fn from(value: T) -> Self {
+        Self(value, PhantomData)
     }
 }
 
-impl<Shape> From<TypedTable<Shape>> for Table {
-    fn from(table: TypedTable<Shape>) -> Self {
-        table.0
+impl<T, Shape> TypedValue<T, Shape> {
+    /// Recover the original value without conversion.
+    pub fn into_inner(self) -> T {
+        self.0
     }
 }
 
-impl<Shape> Clone for TypedTable<Shape> {
+impl<T: Clone, Shape> Clone for TypedValue<T, Shape> {
     fn clone(&self) -> Self {
         Self::from(self.0.clone())
     }
 }
 
-impl<Shape> Deref for TypedTable<Shape> {
-    type Target = Table;
+impl<T, Shape> Deref for TypedValue<T, Shape> {
+    type Target = T;
 
-    fn deref(&self) -> &Table {
+    fn deref(&self) -> &T {
         &self.0
     }
 }
 
-impl<Shape> FromLua for TypedTable<Shape> {
+impl<T: FromLua, Shape> FromLua for TypedValue<T, Shape> {
     #[inline]
     fn from_lua(value: Value, lua: &Lua) -> Result<Self> {
-        Table::from_lua(value, lua).map(Self::from)
+        T::from_lua(value, lua).map(Self::from)
     }
 }
 
-impl<Shape> IntoLua for TypedTable<Shape> {
+impl<T: IntoLua, Shape> IntoLua for TypedValue<T, Shape> {
     #[inline]
     fn into_lua(self, lua: &Lua) -> Result<Value> {
         self.0.into_lua(lua)

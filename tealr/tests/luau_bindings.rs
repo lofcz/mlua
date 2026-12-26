@@ -6,6 +6,31 @@ use mlua::{AnyUserData, Buffer, Function, Lua, MultiValue, Value, Vector};
 use tealr::{bindings::Bindings, mlu::TypedFunction, KindOfType, ToTypename, Type};
 
 #[test]
+fn shaped_userdata_uses_the_same_opaque_handle() -> mlua::Result<()> {
+    use tealr::bindings::TypedValue;
+
+    struct Scratch(Vec<u32>);
+    tealr::declare_userdata!(Scratch, "Scratch");
+    type Handle = TypedValue<AnyUserData, Scratch>;
+    assert_eq!(size_of::<Handle>(), size_of::<AnyUserData>());
+    let lua = Lua::new();
+    let bindings = Bindings::new(&lua);
+    let append = bindings.create_function(|_, (handle, n): (Handle, u32)| {
+        handle.borrow_mut::<Scratch>()?.0.push(n);
+        Ok(handle)
+    })?;
+    assert_eq!(
+        bindings.signature(&append).unwrap(),
+        "(Scratch, number) -> Scratch"
+    );
+    let data = lua.create_any_userdata(Scratch(Vec::new()))?;
+    let result: Handle = append.call((data.clone(), 42))?;
+    assert_eq!(result.borrow::<Scratch>()?.0, [42]);
+    assert_eq!(result.into_inner(), data);
+    Ok(())
+}
+
+#[test]
 fn shaped_tables_keep_identity_and_follow_mlua_conversions() -> mlua::Result<()> {
     use tealr::bindings::TypedTable;
 
