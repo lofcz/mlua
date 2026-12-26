@@ -85,7 +85,11 @@ pub(crate) fn identifier(name: &str) -> Result<&str, String> {
 }
 
 fn render(ty: &Type, bound: &[&str]) -> Result<String, String> {
-    let nested = |item: &Type| render(item, bound);
+    render_value(ty, bound, "")
+}
+
+fn render_value(ty: &Type, bound: &[&str], access: &str) -> Result<String, String> {
+    let nested = |item: &Type| render_value(item, bound, access);
     match ty {
         Type::Single(single) => {
             let raw = single.name.0.as_ref();
@@ -105,8 +109,12 @@ fn render(ty: &Type, bound: &[&str]) -> Result<String, String> {
                 Ok(format!("{name}<{}>", args.join(", ")))
             }
         }
-        Type::Array(inner) => Ok(format!("{{{}}}", nested(inner)?)),
-        Type::Map(map) => Ok(format!("{{[{}]: {}}}", nested(&map.key)?, nested(&map.value)?)),
+        Type::Array(inner) => Ok(format!("{{{access}{}}}", nested(inner)?)),
+        Type::Map(map) => Ok(format!(
+            "{{{access}[{}]: {}}}",
+            nested(&map.key)?,
+            nested(&map.value)?
+        )),
         Type::Or(types) => {
             let mut members = Vec::new();
             for member in types {
@@ -230,16 +238,23 @@ fn property(name: &[u8]) -> String {
 /// Generate a definition file for Luau's analyzer. Records expose their structural
 /// public API. Teal macros and metatable operators are not ordinary properties.
 pub fn render_declarations(walker: &TypeWalker) -> Result<String, String> {
-    declarations(walker, "")
+    declarations(walker, "", "")
 }
 
 /// Declare records borrowed from a catalog. A consumer can supply a richer
 /// record without granting the reader permission to replace any field.
 pub fn render_readonly_declarations(walker: &TypeWalker) -> Result<String, String> {
-    declarations(walker, "read ")
+    declarations(walker, "read ", "")
 }
 
-fn declarations(walker: &TypeWalker, access: &str) -> Result<String, String> {
+/// Declare deeply frozen data. Mark fields and every nested array and map
+/// indexer read-only. Register referenced records on the same walker so they
+/// receive the same treatment. Callbacks retain their own calling conventions.
+pub fn render_frozen_declarations(walker: &TypeWalker) -> Result<String, String> {
+    declarations(walker, "read ", "read ")
+}
+
+fn declarations(walker: &TypeWalker, access: &str, indexer: &str) -> Result<String, String> {
     use std::fmt::Write;
     let mut out = String::new();
     for definition in &walker.given_types {
@@ -274,7 +289,7 @@ fn declarations(walker: &TypeWalker, access: &str) -> Result<String, String> {
                 let mut fields = BTreeMap::new();
                 for field in record.fields.iter().chain(&record.static_fields) {
                     let key = property(&field.name);
-                    let value = render(&field.ty, &bound)?;
+                    let value = render_value(&field.ty, &bound, indexer)?;
                     if let Some(old) = fields.insert(key.clone(), value.clone()) {
                         if old != value {
                             return Err(format!("conflicting types for property {key}"));

@@ -4,6 +4,39 @@ use serde::Deserialize;
 use std::collections::BTreeMap;
 use tealr::{bindings::TypedTable, luau, LuauRecord, TypeWalker};
 
+#[test]
+fn frozen_snapshot_matches_serialized_keys_and_values() {
+    #[derive(serde::Serialize, tealr::LuauEnum)]
+    #[serde(rename_all = "kebab-case")]
+    #[luau(name = "Device")]
+    enum Controller {
+        GamePad,
+        #[serde(rename = "USB/Keyboard")]
+        Keyboard,
+        Mouse,
+    }
+
+    #[derive(serde::Serialize, LuauRecord)]
+    struct Input {
+        device: Option<Controller>,
+        buttons: BTreeMap<u16, Vec<[u8; 2]>>,
+    }
+
+    let types = TypeWalker::new()
+        .process_type::<Controller>()
+        .process_type::<Input>();
+    let variants = [Controller::GamePad, Controller::Keyboard, Controller::Mouse]
+        .map(|v| serde_json::to_string(&v).unwrap())
+        .join(" | ");
+    assert_eq!(
+        luau::render_frozen_declarations(&types).unwrap(),
+        format!("export type Device = {variants}\nexport type Input = {{\n    read buttons: {{read [number]: {{read {{read number}}}}}},\n    read device: Device?,\n}}\n")
+    );
+    assert!(luau::render_readonly_declarations(&types)
+        .unwrap()
+        .contains("read buttons: {[number]: {{number}}}"));
+}
+
 // These fields are read through serde. There is deliberately no mlua
 // conversion or independent list of the fields for the type writer.
 #[allow(dead_code)]

@@ -12,7 +12,7 @@ pub mod luau;
 /// Derive Luau metadata for plain data shared through serde or a typed table.
 /// See [`luau`] for the declaration writer.
 #[cfg(feature = "luau_records")]
-pub use mlua_derive::LuauRecord;
+pub use mlua_derive::{LuauEnum, LuauRecord};
 
 mod export_instance;
 mod exported_function;

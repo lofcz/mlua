@@ -27,6 +27,12 @@ for catalog records or `render_declarations` for editable records.
 `TypedTable<MyRecord>` gives callbacks the same type while preserving the
 identity of the original mlua table.
 
+Use `tealr::LuauEnum` on unit enums serialized as strings. Each variant
+becomes a string literal, including Serde's renamed variants. For immutable
+snapshots, register the related types on one walker and use
+`render_frozen_declarations`. It marks nested array and map indexers as
+read-only as well. The host still owns freezing the runtime tables.
+
 The derive recognizes serde field names, defaults, skipped fields and
 `skip_serializing_if`. Use `#[luau(name = "Room")]` to choose a public name.
 Field overrides include `#[luau(as_type = "Vec<u8>")]`, `#[luau(optional)]`

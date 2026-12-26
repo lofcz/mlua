@@ -18,6 +18,16 @@ pub fn luau_record(input: TokenStream) -> TokenStream {
         .into()
 }
 
+/// Describe the strings produced by serializing a Rust enum of unit variants.
+#[cfg(feature = "luau-records")]
+#[proc_macro_derive(LuauEnum, attributes(luau, serde))]
+pub fn luau_enum(input: TokenStream) -> TokenStream {
+    let input = syn::parse_macro_input!(input as syn::DeriveInput);
+    luau_record::expand_enum(input)
+        .unwrap_or_else(syn::Error::into_compile_error)
+        .into()
+}
+
 #[cfg(feature = "macros")]
 use crate::chunk::Chunk;
 

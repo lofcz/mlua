@@ -54,6 +54,39 @@ fn literal(meta: &Meta) -> Result<LitStr> {
     ))
 }
 
+// Unlike struct fields, Serde starts with a PascalCase identifier for a variant.
+fn variant_name(rule: Option<&LitStr>, mut name: String) -> Result<String> {
+    let Some(rule) = rule else { return Ok(name) };
+    let case = rule.value();
+    Ok(match case.as_str() {
+        "PascalCase" => name,
+        "lowercase" => name.to_ascii_lowercase(),
+        "UPPERCASE" => name.to_ascii_uppercase(),
+        "camelCase" => {
+            if let Some(first) = name.get_mut(..1) {
+                first.make_ascii_lowercase();
+            }
+            name
+        }
+        "snake_case" | "SCREAMING_SNAKE_CASE" | "kebab-case" | "SCREAMING-KEBAB-CASE" => {
+            let separator = if case.contains('-') { '-' } else { '_' };
+            let mut out = String::new();
+            for c in name.chars() {
+                if !out.is_empty() && c.is_uppercase() {
+                    out.push(separator);
+                }
+                out.push(if case.starts_with("SCREAMING") {
+                    c.to_ascii_uppercase()
+                } else {
+                    c.to_ascii_lowercase()
+                });
+            }
+            out
+        }
+        _ => return Err(Error::new_spanned(rule, "unknown serde variant convention")),
+    })
+}
+
 fn options(attrs: &[Attribute], container: bool) -> Result<Options> {
     let mut result = Options::default();
     for attr in attrs {
@@ -132,6 +165,66 @@ pub(super) fn expand(input: DeriveInput) -> Result<TokenStream> {
             record.fields.push(::tealr::luau::field::<#ty>(#label, #optional));
         });
     }
+    definition(
+        ident,
+        name,
+        quote! {
+            let mut record = ::tealr::RecordGenerator::new::<Self>(false);
+            #(#members)*
+            record.into()
+        },
+    )
+}
+
+pub(super) fn expand_enum(input: DeriveInput) -> Result<TokenStream> {
+    let Data::Enum(body) = input.data else {
+        return Err(Error::new_spanned(input.ident, "LuauEnum needs an enum"));
+    };
+    if !input.generics.params.is_empty() {
+        return Err(Error::new_spanned(
+            input.generics,
+            "LuauEnum needs a concrete enum",
+        ));
+    }
+    let record = options(&input.attrs, true)?;
+    let ident = input.ident;
+    let name = record.name.unwrap_or_else(|| ident.unraw().to_string());
+    let mut labels = Vec::new();
+    for variant in body.variants {
+        let settings = options(&variant.attrs, false)?;
+        if settings.skip {
+            continue;
+        }
+        if !matches!(variant.fields, Fields::Unit) {
+            return Err(Error::new_spanned(variant.fields, "LuauEnum needs unit variants"));
+        }
+        if settings.as_type.is_some() || settings.optional || settings.defaulted {
+            return Err(Error::new_spanned(variant.ident, "expected a string variant"));
+        }
+        let label = match settings.name {
+            Some(label) => label,
+            None => variant_name(record.rename_all.as_ref(), variant.ident.unraw().to_string())?,
+        };
+        if labels.contains(&label) {
+            return Err(Error::new_spanned(variant.ident, "duplicate Luau variant name"));
+        }
+        labels.push(label);
+    }
+    if labels.is_empty() {
+        return Err(Error::new_spanned(ident, "LuauEnum needs at least one variant"));
+    }
+    definition(
+        ident,
+        name,
+        quote! {
+            let mut values = ::tealr::EnumGenerator::new::<Self>();
+            #(values.variants.push(::std::borrow::Cow::Borrowed(#labels).into());)*
+            values.into()
+        },
+    )
+}
+
+fn definition(ident: syn::Ident, name: String, body: TokenStream) -> Result<TokenStream> {
     Ok(quote! {
         impl ::tealr::ToTypename for #ident {
             fn to_typename() -> ::tealr::Type {
@@ -140,9 +233,7 @@ pub(super) fn expand(input: DeriveInput) -> Result<TokenStream> {
         }
         impl ::tealr::TypeBody for #ident {
             fn get_type_body() -> ::tealr::TypeGenerator {
-                let mut record = ::tealr::RecordGenerator::new::<Self>(false);
-                #(#members)*
-                record.into()
+                #body
             }
         }
     })
