@@ -299,10 +299,31 @@ fn declarations(walker: &TypeWalker, access: &str, indexer: &str) -> Result<Stri
                 writeln!(out, "{}", values.join(" | ")).unwrap();
             }
             TypeGenerator::Record(record) => {
-                for base in &record.implements {
-                    write!(out, "{} & ", render_type(base)?).unwrap();
+                // Luau checks sparse literals against one table with both
+                // named fields and a read indexer. A map intersection can
+                // instead require the literal to supply an indexer itself.
+                let map: Option<&crate::MapRepresentation> = match record.implements.as_slice() {
+                    #[cfg(feature = "mlua_luau")]
+                    [Type::ReadOnly(base)] => match base.as_ref() {
+                        Type::Map(map) => Some(map),
+                        _ => None,
+                    },
+                    _ => None,
+                };
+                if let Some(map) = map {
+                    writeln!(
+                        out,
+                        "{{\n    read [{}]: {},",
+                        render_value(&map.key, &bound, indexer)?,
+                        render_value(&map.value, &bound, indexer)?
+                    )
+                    .unwrap();
+                } else {
+                    for base in &record.implements {
+                        write!(out, "{} & ", render_type(base)?).unwrap();
+                    }
+                    out.push_str("{\n");
                 }
-                out.push_str("{\n");
                 let mut fields = BTreeMap::new();
                 for field in record.fields.iter().chain(&record.static_fields) {
                     let key = render_property(&field.name);
@@ -420,6 +441,52 @@ mod tests {
         assert_eq!(
             render_declarations(&walker).unwrap(),
             "export type Cell<T> = {\n    get: (self: Cell<T>) -> T,\n}\n"
+        );
+    }
+
+    #[cfg(feature = "mlua_luau")]
+    #[test]
+    fn single_read_map_shares_the_record_with_named_fields() {
+        let mut walker = TypeWalker::new();
+        let mut actor = RecordGenerator::new::<Actor>(false);
+        actor.fields.push(Field::new::<u32>("id"));
+        let map = BTreeMap::<u32, Option<Vec<bool>>>::to_typename();
+        actor.implements.push(Type::ReadOnly(Box::new(map)));
+        walker.given_types.push(actor.into());
+        assert_eq!(
+            render_declarations(&walker).unwrap(),
+            "export type Actor = {\n    read [number]: {boolean}?,\n    id: number,\n}\n"
+        );
+        assert_eq!(
+            render_frozen_declarations(&walker).unwrap(),
+            "export type Actor = {\n    read [number]: {read boolean}?,\n    read id: number,\n}\n"
+        );
+    }
+
+    #[test]
+    fn other_record_bases_keep_their_intersections() {
+        let render = |bases| {
+            let mut walker = TypeWalker::new();
+            let mut actor = RecordGenerator::new::<Actor>(false);
+            actor.implements = bases;
+            actor.fields.push(Field::new::<u32>("id"));
+            walker.given_types.push(actor.into());
+            render_declarations(&walker).unwrap()
+        };
+        let base = Type::new_single("Entity", KindOfType::External);
+        let map = BTreeMap::<u32, bool>::to_typename();
+        assert_eq!(
+            render(vec![base.clone()]),
+            "export type Actor = Entity & {\n    id: number,\n}\n"
+        );
+        assert_eq!(
+            render(vec![map.clone()]),
+            "export type Actor = {[number]: boolean} & {\n    id: number,\n}\n"
+        );
+        #[cfg(feature = "mlua_luau")]
+        assert_eq!(
+            render(vec![base, Type::ReadOnly(Box::new(map))]),
+            "export type Actor = Entity & {read [number]: boolean} & {\n    id: number,\n}\n"
         );
     }
 
